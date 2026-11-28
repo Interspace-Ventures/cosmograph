@@ -32,13 +32,13 @@
     "globals": "^17.14.0",
     "prettier": "^3.10.1",
     "typescript": "~5.9.3",
-    "typescript-eslint": "^8.73.0"
+    "typescript-eslint": "^8.74.0"
   },
   "description": "**A scientist's life's work, rendered as a galaxy you can fly through.**",
   "dependencies": {
     "@bitwarden/sdk-wasm": "0.1.0",
     "convex": "^1.51.0",
-    "openai": "^7.62.0",
+    "openai": "^7.65.0",
     "stripe": "^22.6.2"
   }
 }
