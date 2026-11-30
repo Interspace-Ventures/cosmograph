@@ -52,7 +52,7 @@ function issuerJwks(issuer: string): JWTVerifyGetKey {
 }
 
 /**
- * True only for a short-lived RS256 token Exo Key minted for exactly this App
+ * True only for a short-lived RS256 or ES256 token Exo Key minted for exactly this App
  * (aud exo-gateway:cosmograph, sub exo-gateway, token_use gateway), checked
  * against Exo Key's PUBLIC JWKS. Mirrors EXO's reference verifyGatewayToken
  * (src/platform/delivery/gatewayTokens.ts). Needs no secret. Never throws.
@@ -69,7 +69,8 @@ export async function verifyGatewayToken(
       issuer: iss,
       audience: `exo-gateway:${APP}`,
       subject: "exo-gateway",
-      algorithms: ["RS256"],
+      // RS256 today; ES256 once Exo switches signing. jose matches the key type to the alg.
+      algorithms: ["RS256", "ES256"],
       maxTokenAge: "10m",
     });
     return payload.token_use === "gateway";

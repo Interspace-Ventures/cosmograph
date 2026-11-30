@@ -16,7 +16,7 @@ stars, and goes away in Phase 5.
 | File | What it is |
 |---|---|
 | `schema.ts` | `users`, `researcherUnlocks`, `shipUnlocks` (ported from the retired Postgres schema), plus billing and rate-limit tables. Users are keyed by the Exo subject. |
-| `auth.config.ts` | Exo ID as the only identity provider (`customJwt`, RS256, Exo's public JWKS). |
+| `auth.config.ts` | Exo ID as the only identity provider (`customJwt`, RS256 and ES256, Exo's public JWKS). |
 | `lib/exoKey.ts` | Reads `EXO_ID_ISSUER`, `EXO_ID_AUDIENCE`, `EXO_ID_CLIENT_ID` (non-secret); identity helpers. |
 | `lib/server.ts` | Typed function builders (stand-in for `_generated/server` until codegen can run). |
 | `users.ts` | `users.current` (query) and `users.ensure` (mutation, find-or-create on sign-in). |
