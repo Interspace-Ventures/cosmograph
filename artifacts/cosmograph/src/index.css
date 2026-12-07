@@ -249,3 +249,7 @@
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
   background: var(--accent);
 }
+
+/* The designed credits line (CosmographCredits) centred under the overlay footer's first line. */
+.cc.cc-center .cc-in { justify-content: center; }
+.cc.cc-center .ft-l { justify-content: center; }
