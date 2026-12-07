@@ -27,18 +27,18 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "catalog:",
-    "eslint": "^10.15.0",
+    "eslint": "^10.16.0",
     "eslint-plugin-react-hooks": "^7.1.1",
-    "globals": "^17.14.0",
-    "prettier": "^3.10.1",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
     "typescript": "~5.9.3",
-    "typescript-eslint": "^8.73.0"
+    "typescript-eslint": "^8.74.0"
   },
   "description": "**A scientist's life's work, rendered as a galaxy you can fly through.**",
   "dependencies": {
     "@bitwarden/sdk-wasm": "0.1.0",
-    "convex": "^1.51.0",
-    "openai": "^7.62.0",
+    "convex": "^1.51.1",
+    "openai": "^7.69.0",
     "stripe": "^22.6.2"
   }
 }
