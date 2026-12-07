@@ -6,6 +6,7 @@ import { LEGEND, NAV_MODES } from "@/lib/legend";
 import { withAppBasePath } from "@/lib/appPath";
 import { Drawer } from "./Drawer";
 import { ChangelogContent } from "./ChangelogContent";
+import { CosmographCredits } from "./CosmographCredits";
 
 export function InfoDrawer() {
   const { infoOpen, setInfoOpen, infoTab, setInfoTab, replayIntro } =
@@ -215,8 +216,9 @@ export function InfoDrawer() {
               >
                 {SITE.org.name}
               </a>
-              . Built at the speed of thought with AI.
+              .
             </p>
+            <CosmographCredits className="mt-3" />
         </div>
       ) : (
         <ChangelogContent titleId="info-drawer-title" />

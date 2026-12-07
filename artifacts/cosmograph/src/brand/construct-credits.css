@@ -1,0 +1,127 @@
+/* VENDORED COPY. Source of truth: Interspace-Ventures/construct src/brand/construct-credits.css at 2199f1ac (construct #1278).
+   Update it from construct, never edit it here. */
+/* The Construct credits line (app/components/ConstructCredits.tsx; markup from public/brand/construct-credits.js).
+   Ported from i42's footer (public/i42/styles.css, v2.28.0-v2.41.3): mono caps and marks, the Interspace lockup at its
+   end. Option C (Samir, 2026-11-29, the footer contract's chosen set): every mark shows its name at all times (no
+   hover-only names); one line where the container has room, and on phones two lines (Built on / Designed in) with the
+   lockup below. Sizes are in --u (1px). i42 keeps its own copy of these rules (public/i42/styles.css). The colours below are the logos' own (brand art, not UI tokens), which is why
+   this file sits beside the brand module rather than in app/. A Surface sets the tone; it never restyles the marks. */
+.cc { container-type: inline-size; width: 100%; min-width: 0; }
+.cc-in {
+  --u: 1px;
+  --ft-cap: calc(11 * var(--u)); --ft-ish: calc(14 * var(--u)); --ft-gap: calc(10 * var(--u));
+  --ft-is-k: 1; /* R3b (2026-12-04): the lockup already draws the mark 1.3x the cap; the 1.5x bump was for the thin double twist */
+  --ft-ink: var(--cc-ink, var(--ink-dim, currentColor));
+  /* light by default (Construct's own pages are light): the light lockup (public/brand/logos/interspace/lockup-light.svg) and Exo's ink mark */
+  --ft-wm: #0C0817;
+  --ft-is-m: var(--ft-wm); --ft-is-x: var(--sl-base-accent-strong); /* the R3b mark is always the word's colour (mark lock, 2026-12-05) */ /* INTERSPACE's extrusion: the palette accent #694BAE (Sunrise x Purple accent strong, app/sl-palette.css :root), on both tones */
+  --ft-exo-ink: #15121F; --ft-exo-deep: #422C80;
+  --ft-bridge: var(--ft-wm);
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: calc(12 * var(--u)) 0; width: 100%; min-width: 0;
+  text-align: left; line-height: 1;
+}
+/* on dark backgrounds: the dark lockup (lockup-dark.svg) and Exo's dark-surface mark, as i42 draws them */
+.cc[data-tone="dark"] .cc-in,
+.organization-page-dark .cc:not([data-tone="light"]) .cc-in {
+  --ft-wm: #FFFFFF;
+  --ft-is-m: var(--ft-wm); --ft-is-x: var(--sl-base-accent-strong);
+  --ft-exo-ink: #F4F1FF; --ft-exo-deep: #7658C4;
+}
+
+.cc .ft-l { display: flex; align-items: center; flex-wrap: wrap; row-gap: calc(12 * var(--u)); min-width: 0; margin: 0; }
+.cc .ft-c { display: inline-flex; align-items: center; flex: none; white-space: nowrap; }
+/* spacing rhythm (Samir 2026-11-29: "in seems too far away from Designed and too close to Brooklyn icon"): two gaps only.
+   --ft-ws, the space between the words of one phrase (BUILT ON, DESIGNED IN): the mono face's space is .6em (Google Sans Code; 6u),
+   word-spacing takes it to 4u. --ft-mg, every word <-> mark (and the pipe) gap, on both sides: 6u, set as each word's
+   margin; marks and the closed wordmarks carry no side space of their own. */
+.cc .ft-l { --ft-ws: calc(4 * var(--u)); --ft-mg: calc(6 * var(--u)); }
+.cc .ft-w, .cc .ft-x { font: 400 calc(10 * var(--u))/1 var(--mono); letter-spacing: 0; word-spacing: calc(var(--ft-ws) - .6em); text-transform: uppercase; color: var(--ft-ink); margin: 0 var(--ft-mg); }
+.cc .ft-l .ft-c:first-child > .ft-w:first-child { margin-left: 0; }
+.cc .ft-p { margin: 0 var(--ft-mg); }
+.cc .ft-p + .ft-c > .ft-d { margin-left: 0; }
+.cc .ft-lg { display: inline-flex; align-items: center; flex: none; color: inherit; text-decoration: none; outline: 0; }
+/* every mark is exactly its wordmark's cap height (--ft-cap) and centred on it (Samir 2026-11-24: the Construct mark read
+   too big beside "Construct"); the SVGs are cropped to the art (marks) and to the cap band (wordmarks), --a / --r their ratios */
+.cc .ft-lg { --ft-h: calc(var(--k, 1) * var(--ft-cap)); }
+.cc .ft-m { display: block; flex: none; height: var(--ft-h); }
+.cc .ft-m svg { display: block; height: 100%; width: calc(var(--a, 1) * var(--ft-h)); overflow: visible; }
+.cc .ft-bk { cursor: default; }
+.cc .ft-bk .ft-m svg { width: calc(var(--ft-cap) * 160 / 100); }
+.cc .ft-wm { display: inline-grid; grid-template-columns: 1fr; }
+/* the padding keeps descenders and overshoots (drawn outside the cap band) out of the clip */
+.cc .ft-wmi { display: block; min-width: 0; overflow: hidden; padding-block: calc(.45 * var(--ft-cap)); margin-block: calc(-.45 * var(--ft-cap)); }
+.cc .ft-wmi > svg { display: block; height: var(--ft-h); width: calc(var(--r) * var(--ft-h)); margin-left: calc(var(--g, .5) * var(--ft-h)); overflow: visible; }
+.cc .ft-bkw { font: 700 calc(var(--ft-cap) / .72)/1 var(--display, var(--body, inherit)); letter-spacing: -.02em; text-transform: none; color: var(--ft-wm); white-space: nowrap; }
+/* the mark-to-"Brooklyn" gap lives inside the clip (as the other wordmarks' margin does), so the closed bridge is just its 160:100 box */
+.cc .ft-bkw::before { content: ""; display: inline-block; width: calc(.5 * var(--ft-cap)); }
+.cc a.ft-lg:focus-visible .ft-m, .cc .ft-is:focus-visible { outline: 1px solid var(--accent, currentColor); outline-offset: 2px; }
+/* phones (option C): Built on ... / Designed in ... on two lines, the lockup on its own line below */
+@container (max-width: 639.98px) {
+  .cc .ft-l { flex-direction: column; align-items: flex-start; flex: 1 0 100%; }
+  .cc .ft-p { display: none; }
+  .cc .cc-in .ft-is { margin-left: 0; padding-left: 0; }
+}
+
+/* the Interspace lockup (R3b mark + INTERSPACE with its extrusion): mark at --ft-is-k x the lockup box, wordmark centred on it, the lockup's own gap scaled */
+.cc .ft-is { display: inline-flex; align-items: center; flex: none; height: calc(var(--ft-ish) * var(--ft-is-k)); margin-left: auto; padding-left: var(--ft-gap); text-decoration: none; }
+.cc .ft-is:hover, .cc .ft-lg:hover { text-decoration: none; }
+.cc .ft-is svg { display: block; overflow: visible; }
+.cc .ft-is-m { height: 100%; width: calc(var(--ft-ish) * var(--ft-is-k) * 74.924 / 130); margin-right: calc(var(--ft-ish) * (var(--ft-is-k) - 1) * 16.9 / 130); }
+.cc .ft-iw { display: inline-grid; grid-template-columns: 1fr; }
+.cc .ft-iwi { display: block; min-width: 0; overflow: hidden; }
+.cc .ft-is-w { height: var(--ft-ish); width: calc(var(--ft-ish) * 899.82 / 130); }
+.cc .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* The footer line (Samir, 2026-12-05 09:17-10:03; shipped 2026-12-06): "Designed in [Brooklyn] with [Construct]. Built on
+   [Exo] at the speed of thought." (.ft-v2, html(urls, { line: "designed" })). Brooklyn, Construct and Exo show as their
+   icons and open to the word on hover (real pointers only) or keyboard focus, pushing the words after them (no overlay):
+   200ms strong ease-out on the grid track. On touch screens (no hover) and under Reduce Motion the words show at all
+   times, so a tap goes straight to the link. Exo and Construct are links with no underline; Brooklyn is not a link. */
+.cc .ft-v2 .ft-wm { grid-template-columns: 0fr; transition: grid-template-columns 200ms cubic-bezier(0.23, 1, 0.32, 1); }
+.cc .ft-v2 .ft-lg:focus-visible .ft-wm, .cc .ft-v2 .ft-bk:focus .ft-wm { grid-template-columns: 1fr; }
+@media (hover: hover) and (pointer: fine) {
+  .cc .ft-v2 .ft-lg:hover .ft-wm { grid-template-columns: 1fr; }
+}
+@media (hover: none), (prefers-reduced-motion: reduce) {
+  .cc .ft-v2 .ft-wm { grid-template-columns: 1fr; transition: none; }
+}
+.cc .ft-v2 a.ft-lg, .cc .ft-v2 a.ft-lg:hover, .cc .ft-v2 a.ft-lg:focus-visible { text-decoration: none; }
+.cc .ft-v2 .ft-bk { cursor: default; outline: 0; }
+.cc .ft-v2 .ft-bk:focus-visible .ft-m { outline: 1px solid var(--accent, currentColor); outline-offset: 2px; }
+/* the full stop sits right after the Construct mark, with no word gap before it */
+.cc .ft-v2 .ft-stop { margin-left: 0; margin-right: 0; }
+/* the longer phrase ("at the speed of thought") needs a real word space in any face: the .6em trick above assumes the
+   mono face, and a Surface whose --mono is Inter (Multiplex) closed the words up */
+.cc .ft-v2 .ft-w { word-spacing: normal; }
+/* phones: two lines (Designed in ... / Built on ...), both flush left */
+@container (max-width: 639.98px) {
+  .cc .ft-v2 .ft-c > .ft-w:first-child { margin-left: 0; }
+}
+
+/* Follow-ups 3 (Exo Design, 2026-12-06): the collapsed marks read at ~11px on desktop and were hard to recognise, and
+   the full stop after the Construct mark floated mid-line. The designed line now sets its words at 11px and draws each
+   mark at 1.6x the wordmark cap (~18px), well over the words' cap height; words, marks, wordmarks and the full stop all
+   sit on one baseline (the bottom of the line box), so the marks stand on the line like tall capitals and the full
+   stop sits right after the Construct mark on that baseline (.ft-att keeps them together when the line wraps). */
+.cc .ft-v2 { --ft-mk: 1.6; --ft-wsz: calc(11 * var(--u, 1px)); align-items: flex-end; }
+.cc .ft-v2 .ft-c { align-items: flex-end; }
+.cc .ft-v2 .ft-w { font-size: var(--ft-wsz); line-height: 1; margin-bottom: -.2em; }
+.cc .ft-v2 .ft-lg, .cc .ft-v2 .ft-att { align-items: flex-end; }
+.cc .ft-v2 .ft-att { display: inline-flex; flex: none; }
+.cc .ft-v2 .ft-m { height: calc(var(--ft-h) * var(--ft-mk)); }
+.cc .ft-v2 .ft-m svg { width: calc(var(--a, 1) * var(--ft-h) * var(--ft-mk)); }
+.cc .ft-v2 .ft-bk .ft-m svg { width: calc(var(--ft-cap) * var(--ft-mk) * 160 / 100); }
+.cc .ft-v2 .ft-stop { margin-left: 1px; }
+/* Follow-ups 3 (Cosmograph check, 2026-12-06): the Construct and Exo words are links, so they take the Base's accent
+   (SL rule 2026-12-05 10:02: "the accent colour alone marks them"), never the ink. A Base can set --cc-accent; else its
+   accent text colour, else its accent. On dark the strong accent reads (e.g. #CDC0FF on Nightfall). Brooklyn (not a
+   link) keeps the ink. */
+.cc .ft-v2 a.ft-lg { --ft-wm: var(--cc-accent, var(--accent-text, var(--accent, currentColor))); }
+.cc[data-tone="dark"] .ft-v2 a.ft-lg,
+.organization-page-dark .cc:not([data-tone="light"]) .ft-v2 a.ft-lg { --ft-wm: var(--cc-accent, var(--accent-strong, var(--accent-text, var(--accent, currentColor)))); }
+/* Follow-ups 3 fix (Exo Design pass, 2026-12-06): the baseline rule above set align-items: flex-end on .ft-v2, which in
+   the stacked phone layout (flex-direction: column, under 640px) pushed both lines to the right edge while the
+   Interspace lockup stayed left. Keep the stacked lines left-aligned as before; each line still sits on its baseline. */
+@container (max-width: 639.98px) {
+  .cc .ft-v2 { align-items: flex-start; }
+}
