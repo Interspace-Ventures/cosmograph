@@ -34,6 +34,9 @@ function GalaxyView() {
   const { datasetVersion, introFinished, canExplore, selectedObject } =
     useAppState();
   const isMobile = useIsMobile();
+  // The 3D scene crashed at runtime: the error card takes the galaxy's slot, so
+  // the HUD behaves as galaxyless (no title intro drawn over the card).
+  const [sceneCrashed, setSceneCrashed] = useState(false);
   // When a detail panel is open it floats over the top-LEFT on desktop, so nudge
   // the framed (camera-centered) object to the right with a cheap GPU transform
   // so the panel can never occlude the planet/sun you just selected. Mobile shows
@@ -61,21 +64,22 @@ function GalaxyView() {
                 the HUD, nav and panels below keep working. */}
             <ErrorBoundary
               fallback={<WebGLFallback variant="error" embedded />}
+              onError={() => setSceneCrashed(true)}
             >
               <Scene />
             </ErrorBoundary>
           </div>
           {/* 2D HUD stays put (not translated) so nothing clips off the left edge. */}
-          <FlyCockpit />
-          <Overlay />
+          {!sceneCrashed && <FlyCockpit />}
+          <Overlay galaxyless={sceneCrashed} />
           {/* The cockpit dashboard is hidden during the intro so nothing covers
               the title screen. */}
-          {introFinished && <Dashboard />}
+          {(introFinished || sceneCrashed) && <Dashboard />}
           {/* Hoisted OUT of the Overlay (z-10) subtree to a top-level sibling so
               its z-40 actually stacks ABOVE the navbar (z-30) — otherwise the
               tour card is trapped under the Overlay's stacking context and the
               navbar clips its bottom edge. Self-gates on tourActive. */}
-          {introFinished && featureEnabled("guided-tour") && <TourOverlay />}
+          {introFinished && !sceneCrashed && featureEnabled("guided-tour") && <TourOverlay />}
         </>
       ) : (
         // Non-member on a non-default scientist: the interactive galaxy is

@@ -2,13 +2,15 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
+import { normalizeBase } from "./basePath";
 const port = Number(process.env.PORT ?? 3000);
 
 if (Number.isNaN(port) || port <= 0) {
   throw new Error("PORT must be a positive number when provided.");
 }
 
-const basePath = process.env.APP_BASE_PATH ?? process.env.BASE_PATH ?? "/";
+// Always ends in "/" (see basePath.ts): "/cosmograph" becomes "/cosmograph/".
+const basePath = normalizeBase(process.env.APP_BASE_PATH ?? process.env.BASE_PATH ?? "/");
 
 export default defineConfig({
   base: basePath,

@@ -33,7 +33,14 @@ test("no WebGL swaps only the galaxy: the shell keeps the overlay, nav and panel
 });
 
 test("a runtime 3D crash swaps only the canvas", () => {
-  assert.match(app, /<ErrorBoundary\s+fallback=\{<WebGLFallback variant="error" embedded \/>\}\s*>\s*<Scene \/>/);
+  assert.match(app, /<ErrorBoundary\s+fallback=\{<WebGLFallback variant="error" embedded \/>\}\s*onError=\{\(\) => setSceneCrashed\(true\)\}\s*>\s*<Scene \/>/);
+});
+
+test("after a 3D crash the title intro is not drawn over the error card", () => {
+  // Bug 2026-12-15: the 'Knocked off course' card sat under the WELCOME TO /
+  // Cosmograph intro text. A crash now renders the HUD as galaxyless.
+  assert.match(app, /<Overlay galaxyless=\{sceneCrashed\} \/>/);
+  assert.match(app, /\{\(introFinished \|\| sceneCrashed\) && <Dashboard \/>\}/);
 });
 
 test("unknown paths draw the not-found page, never the galaxy", () => {
