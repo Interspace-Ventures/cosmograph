@@ -17,6 +17,7 @@ import { readAuthMemory } from "@/lib/authMemory";
 import { AccountIndicatorRail } from "./AccountIndicator";
 import { MessageCircleStar } from "./MessageCircleStar";
 import { featureEnabled } from "@/config/features";
+import { webglSupported } from "@/lib/webgl";
 
 /**
  * The cockpit dashboard — the bottom HUD that replaces the old Mission Control
@@ -48,6 +49,9 @@ export function Dashboard() {
     setAuthOpen,
   } = useAppState();
   const filtersActive = isFiltersActive(filters);
+  // No WebGL: there is no galaxy to tour or fly, so those controls go; the
+  // panels (Info, Ask, Personalize) and the account stay.
+  const galaxy = webglSupported();
   const barRef = useRef<HTMLDivElement>(null);
   const lastWidth = useRef(0);
 
@@ -90,7 +94,7 @@ export function Dashboard() {
 
           {/* Ways to explore the galaxy: a guided Tour plus the Orbit/Fly
               throttle, grouped together in one section. */}
-          {guidedTourEnabled && (
+          {galaxy && guidedTourEnabled && (
             <DashButton
               label="Tour"
               onClick={startTour}
@@ -98,9 +102,12 @@ export function Dashboard() {
               icon={<Map size={15} />}
             />
           )}
-          <CameraToggle />
-
-          <Divider />
+          {galaxy && (
+            <>
+              <CameraToggle />
+              <Divider />
+            </>
+          )}
 
           {/* Rich panels that rise from the cockpit. */}
           <DashButton

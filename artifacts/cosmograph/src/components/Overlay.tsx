@@ -18,11 +18,15 @@ import { featureEnabled } from "@/config/features";
 
 const EMPTY_IDS: string[] = [];
 
-export function Overlay() {
+// `galaxyless`: WebGL is unavailable, so there is no galaxy (and no intro fly-in)
+// to wait for; show the header, footer and panels straight away.
+export function Overlay({ galaxyless = false }: { galaxyless?: boolean } = {}) {
   const askCosmoEnabled = featureEnabled("ask-cosmo");
   const shareCardsEnabled = featureEnabled("share-cards");
-  const { introFinished, selectedObject, hoveredObject, tourActive } =
-    useAppState();
+  const state = useAppState();
+  const { selectedObject, hoveredObject } = state;
+  const introFinished = state.introFinished || galaxyless;
+  const tourActive = state.tourActive && !galaxyless;
 
   return (
     <div className="absolute inset-0 pointer-events-none z-10">

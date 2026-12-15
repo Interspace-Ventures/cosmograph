@@ -3,6 +3,8 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 interface ErrorBoundaryProps {
   fallback: ReactNode;
   children: ReactNode;
+  // Lets the parent react to the crash (e.g. hide the intro over the fallback).
+  onError?: (error: Error) => void;
 }
 
 interface ErrorBoundaryState {
@@ -25,6 +27,7 @@ export class ErrorBoundary extends Component<
   componentDidCatch(error: Error, info: ErrorInfo) {
     // Visitor sees the fallback; this is just a console breadcrumb for debugging.
     console.error("Cosmograph crashed:", error, info.componentStack);
+    this.props.onError?.(error);
   }
 
   render() {
