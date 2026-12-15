@@ -1,0 +1,129 @@
+# Depot CI for cosmograph: the GitHub Actions CI checks minus build and audit: typecheck and tests, run on Depot so a red check shows on the Entire trail.
+# ADVISORY: every job has continue-on-error, so nothing here can block a merge or a deploy. Making a
+# check required is Samir's call. Same minute cuts as exo (trail 1047): full checks only on pushes to
+# main and to trails marked ready for review; draft/WIP pushes get a ~10 s `ready` probe; docs-only
+# pushes start no run. The only credential is the job's own ENTIRE_TOKEN (masked by Depot), used to
+# read whether this branch's trail is ready. Marking a trail ready starts nothing by itself: the next
+# push does, or a manual workflow_dispatch from the Depot dashboard.
+# PUBLIC REPO: no secrets exist in this workflow, nothing prints the environment, and gitleaks runs
+# with --redact so a finding shows only file and line, never the value.
+name: Cosmograph checks (advisory)
+
+on:
+  push:
+    branches: ['**']
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cosmograph-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: 'true'
+
+jobs:
+  ready:
+    # main, a manual dispatch, or a trail marked ready. Fails closed (skip) if the trail can't be read.
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - id: decide
+        name: main or a ready trail?
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          TRAILS_URL: https://aws-us-east-2.api.entire.io/api/v1/trails/gh/Interspace-Ventures/cosmograph
+        run: |
+          set -u
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "$REF_NAME" = "main" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; echo "full checks: $EVENT_NAME on $REF_NAME"; exit 0
+          fi
+          q=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=""))' "$REF_NAME")
+          code=$(curl -sS -o /tmp/trails.json -w '%{http_code}' --max-time 20 \
+            -H "Authorization: Bearer ${ENTIRE_TOKEN:-}" -H 'Accept: application/json' \
+            "$TRAILS_URL?status=open&per_page=20&q=$q" || echo 000)
+          ready=$(python3 - "$REF_NAME" "$code" <<'PY'
+          import json, sys
+          branch, code = sys.argv[1], sys.argv[2]
+          if code != "200":
+              print("unknown"); sys.exit(0)
+          items = json.load(open("/tmp/trails.json")).get("items", [])
+          print("true" if any(t.get("branch") == branch and t.get("ready_for_review") for t in items) else "false")
+          PY
+          )
+          echo "trail lookup http=$code ready=$ready"
+          if [ "$ready" = "true" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; echo "full checks: trail is ready"
+          else echo "run=false" >> "$GITHUB_OUTPUT"; echo "skipping full checks: trail not marked ready (or not readable)"; fi
+
+  checks:
+    # One sandbox, one install; each step runs even if an earlier one failed.
+    needs: ready
+    if: needs.ready.outputs.run == 'true'
+    continue-on-error: true
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: 11.9.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: unset ENTIRE_TOKEN; pnpm install --frozen-lockfile
+      - name: typecheck (libs, convex, artifacts)
+        if: success() || failure()
+        run: |
+          unset ENTIRE_TOKEN  # only the ready job needs it
+          pnpm run typecheck
+      - name: tests
+        if: success() || failure()
+        run: |
+          unset ENTIRE_TOKEN  # only the ready job needs it
+          pnpm -r --if-present run test
+          pnpm --filter @workspace/release-flags exec tsx --test src/index.test.ts
+          pnpm run test:deploy
+
+  secret-scan:
+    # gitleaks over the checked-out files (dir mode, .git dropped first, as in exo's Render gate),
+    # pinned version and checksum, binary cached. No install, no Node.
+    needs: ready
+    if: needs.ready.outputs.run == 'true'
+    continue-on-error: true
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: gl-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/scanners
+          key: scanners-${{ runner.os }}-${{ runner.arch }}-gitleaks8.30.1
+      - name: Install pinned gitleaks
+        if: steps.gl-cache.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          case "$(uname -m)" in
+            x86_64) gl=x64; gl_sha=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb ;;
+            aarch64) gl=arm64; gl_sha=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080 ;;
+            *) echo "unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+          esac
+          mkdir -p "$HOME/scanners"
+          curl -fsSL -o /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_${gl}.tar.gz"
+          echo "${gl_sha}  /tmp/gitleaks.tgz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tgz -C "$HOME/scanners" gitleaks
+          chmod 0755 "$HOME/scanners/gitleaks"
+      - name: gitleaks (files, redacted)
+        run: |
+          unset ENTIRE_TOKEN
+          rm -rf .git
+          "$HOME/scanners/gitleaks" dir --redact --no-banner --no-color .
