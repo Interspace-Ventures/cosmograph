@@ -10,6 +10,7 @@ import express, {
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import { withAppBasePath } from "../lib/appPath";
+import { isSpaRoute } from "./spaRoutes";
 
 /**
  * Strict, nonce-based Content Security Policy (EXO platform rule: no
@@ -137,7 +138,9 @@ export function spaShell(clientDist: string): RequestHandler {
     }
     const nonce = String(res.locals["cspNonce"] ?? "");
     res
-      .status(200)
+      // Unknown addresses still get the shell (the app draws its own not-found page with the nav), but
+      // with a real 404 status (spaRoutes.ts).
+      .status(isSpaRoute(req.path) ? 200 : 404)
       .type("html")
       .set("Cache-Control", "no-cache")
       .send(nonce ? applyNonce(shell, nonce) : shell);
