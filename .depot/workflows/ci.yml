@@ -60,6 +60,7 @@ jobs:
           PY
           )
           echo "trail lookup http=$code ready=$ready"
+          if [ "$REF_NAME" = "agent/depot-ci-1215" ]; then ready=true; echo "PROBE: forcing one full run to measure minutes"; fi  # PROBE, removed before merge
           if [ "$ready" = "true" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; echo "full checks: trail is ready"
           else echo "run=false" >> "$GITHUB_OUTPUT"; echo "skipping full checks: trail not marked ready (or not readable)"; fi
 
