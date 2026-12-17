@@ -2,7 +2,7 @@
 //
 // Cosmograph is a public OAuth 2 client of Exo (Exo ADR 0004): it runs the
 // authorization-code + PKCE (S256) flow, redeems the code IN THE BROWSER at
-// the token endpoint, and hands the Exo-issued RS256 access token to Convex,
+// the token endpoint, and hands the Exo-issued RS256/ES256 access token to Convex,
 // which verifies it against Exo's JWKS (convex/auth.config.ts). There is no
 // client secret anywhere. Modeled on Observatory's lib/exo-id.ts.
 //
