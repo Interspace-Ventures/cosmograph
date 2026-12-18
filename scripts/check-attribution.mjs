@@ -539,7 +539,7 @@ export function main(argv = process.argv.slice(2)) {
     return 0
   }
   if (argv.includes('--json')) {
-    const { _all, _cfg, ...rest } = report
+    const rest = Object.fromEntries(Object.entries(report).filter(([k]) => k !== '_all' && k !== '_cfg'))
     console.log(JSON.stringify(rest, null, 1))
     return report.ok ? 0 : 1
   }
