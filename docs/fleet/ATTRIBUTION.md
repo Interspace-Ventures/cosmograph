@@ -9,7 +9,7 @@ verbatim quote and the id of the message he said it in. A call made by an agent 
 as theirs.
 
 **Checked by `pnpm run check:attribution`** (`scripts/check-attribution.mjs`, a pinned unmodified copy
-of exo `packages/attribution-check` @f6014c71; config `config/attribution/`), which runs on every push to any branch (Depot CI, `.depot/workflows/attribution.yml`; the result shows on the Entire trail), never in the Render deploy gate. A credit to Samir with neither a quote nor a message id in the same sentence or on
-the next line fails; one with only one of the two is reported. Findings that existed at the baseline, cut from the staging head (exo: main head) (2026-12-09T00:12:24-05:00, @4b66430e),
+of exo `packages/attribution-check` @095f543e; config `config/attribution/`), which runs on every push to any branch (Depot CI, `.depot/workflows/attribution.yml`; the result shows on the Entire trail), never in the Render deploy gate. A credit to Samir with neither a quote nor a message id in the same sentence or on
+the next line fails; one with only one of the two is reported. Findings that existed at the baseline, cut from the staging head (2026-12-09 00:12:24 EST, @4b66430e),
 are listed in `config/attribution/baseline.json`; they are reported, not failed, and are fixed over
 time. Exemptions (30 days at most, with a reason) go in `config/attribution/exemptions.json`.

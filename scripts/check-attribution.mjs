@@ -118,6 +118,9 @@ const OWED_AFTER = /^(?:\s*(?:\(?\s*)?(?:needed|required|first|pending|is needed
 // "with/on Samir's yes" is a condition when the sentence says what must or will happen
 const CONDITION_BEFORE = /(?:\bwith|\bon|\bat)\s+(?:(?:a|an|the|his|explicit)\s+)?$/i
 const MODAL = /\b(?:only|needs?|needed|must|will|would|each|every|until|before|can|may|should|requires?)\b/i
+// only for "Samir (has/had) decided": "once/when/after/before Samir has decided" is a time clause about
+// a decision still to come or not yet made, not a credit (until/if/whether are already in OWED)
+const DECIDED_TIME_CLAUSE = /(?:\bonce|\bwhen|\bafter|\bbefore)\s+$/i
 
 // a closed quote, or a quote that opens and runs to the end of the text (wrapped markdown)
 const QUOTE =
@@ -187,11 +190,13 @@ export function creditsIn(seg, patterns) {
   const hits = []
   patterns.forEach((p, k) => {
     const possessive = k === patterns.length - 1
+    const decidedForm = k === 2
     p.lastIndex = 0
     for (const m of seg.matchAll(p)) {
       const before = seg.slice(Math.max(0, m.index - 40), m.index)
       const after = seg.slice(m.index + m[0].length)
       if (NEGATED.test(before) || OWED.test(before)) continue
+      if (decidedForm && DECIDED_TIME_CLAUSE.test(before)) continue
       if (possessive && (OWED_POSSESSIVE.test(before) || OWED_AFTER.test(after))) continue
       if (possessive && CONDITION_BEFORE.test(before) && MODAL.test(seg)) continue
       hits.push(m[0])
