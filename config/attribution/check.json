@@ -1,5 +1,5 @@
 {
-  "$comment": "pnpm run check:attribution (scripts/check-attribution.mjs, a pinned unmodified copy of exo packages/attribution-check/bin/check-attribution.mjs @75d22980; exo is the source of truth). Fleet rule: docs/fleet/ATTRIBUTION.md. Fails a credit to Samir with neither his verbatim quote nor a message id; reports one with only one of the two. Findings in config/attribution/baseline.json are reported, never failed.",
+  "$comment": "pnpm run check:attribution (scripts/check-attribution.mjs, a pinned unmodified copy of exo packages/attribution-check/bin/check-attribution.mjs @f6014c71; exo is the source of truth). Fleet rule: docs/fleet/ATTRIBUTION.md. Fails a credit to Samir with neither his verbatim quote nor a message id; reports one with only one of the two. Findings in config/attribution/baseline.json are reported, never failed.",
   "subject": "Samir",
   "scan": [
     "**/*.md",

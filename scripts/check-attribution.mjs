@@ -18,8 +18,9 @@
 //   - every mission list named in config/missions.sources.json that exists in the repo
 //   - commit messages since the config's baseline commit
 // What it flags: an attribution phrase about the subject ("picked by Samir", "Samir chose",
-// "per Samir", "Samir's call", ...) with no quote and no message reference (msg:<id>, a Hark message
-// id, or a configured reference such as an I42 S-log cite) in the same sentence or on the line right
+// "Samir decided (to ...)", "per Samir", "Samir's call", ...) with no quote and no message reference
+// (msg:<id>, a Hark message id, or a configured reference such as an I42 S-log cite) in the same
+// sentence or on the line right
 // after it. Text is read as paragraphs, so a phrase wrapped over two lines is seen; table rows are
 // read cell by cell and never borrow evidence from another row. Not credits: negated mentions ("not
 // Samir's call"), decisions still owed or conditional ("needs Samir's yes", "is Samir's call", "if
@@ -93,6 +94,9 @@ export function attributionPatterns(subject) {
     new RegExp(`\\b(?:picked|chosen|decided|approved|requested|asked for|wanted|said|signed off)\\s+by\\s+${S}\\b${NOT_ADDRESS}`, 'gi'),
     // Samir chose, Samir [S064] chose, Samir (2026-12-18) approved, Samir, in chat, said, Samir explicitly asked for ...
     new RegExp(`\\b${S}(?:\\s*\\[[^\\]]{0,40}\\])?(?:\\s*\\([^)]{0,80}\\))?(?:,[^,.;]{0,60},)?\\s+(?:[a-z]+ly\\s+)?(?:${verbs})\\b`, 'gi'),
+    // Samir decided, Samir decided to ..., Samir has/had/then/already decided: a decision credited to him
+    // (named on its own so an auxiliary or adverb between the name and "decided" is still caught)
+    new RegExp(`\\b${S}${NOT_ADDRESS}(?:\\s+(?:has|had|then|already|also|finally|just|now|eventually|ultimately))*\\s+decided\\b`, 'gi'),
     // per Samir, via Samir
     new RegExp(`\\b(?:per|via)\\s+${S}\\b${NOT_ADDRESS}`, 'gi'),
     // Samir's call / pick / yes / choice / decision / ask / request / approval
