@@ -1,0 +1,11 @@
+{
+  "$comment": "Attribution findings that already existed when check:attribution was introduced, as { file: { fingerprint: occurrences } }. They are REPORTED by `pnpm check:attribution`, never failed. Fix them over time (the count goes down); never add to this file by hand. Regenerate only with --update-baseline, in its own reviewed commit.",
+  "baselineCommit": "4b66430e158b3b7c00d6895398e9fd16059e5b7f",
+  "count": 2,
+  "findings": {
+    "docs/convex-migration-plan.md": {
+      "a5e219fdaecb": 1,
+      "b2d162da9be2": 1
+    }
+  }
+}
