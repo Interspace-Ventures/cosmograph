@@ -1,0 +1,33 @@
+# Depot CI: check:attribution on every push to any branch (docs/fleet/ATTRIBUTION.md).
+# Runs on Depot, reported on the Entire trail; not a GitHub Actions job and never part of the Render
+# deploy gate (cosmograph-staging's buildCommand runs `pnpm run gate`, which runs `pnpm run lint`).
+# Zero-dependency script: no install, no cache, no secrets (public repo: read-only token, nothing
+# else).
+# Full history so commit messages since config/attribution/check.json baselineCommit are scanned.
+name: Attribution check
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: attribution-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  attribution:
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+      - name: check:attribution
+        run: node scripts/check-attribution.mjs
