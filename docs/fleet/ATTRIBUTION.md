@@ -9,8 +9,8 @@ verbatim quote and the id of the message he said it in. A call made by an agent 
 as theirs.
 
 **Checked by `pnpm run check:attribution`** (`scripts/check-attribution.mjs`, a pinned unmodified copy
-of exo `packages/attribution-check` @60f48dc4; config `config/attribution/`), which runs inside
-`pnpm run lint`. A credit to Samir with neither a quote nor a message id in the same sentence or on
-the next line fails; one with only one of the two is reported. Findings that existed at the baseline
+of exo `packages/attribution-check` @75d22980; config `config/attribution/`), which runs on pull
+requests only (the `attribution` job in `.github/workflows/ci.yml`), never in the Render deploy gate. A credit to Samir with neither a quote nor a message id in the same sentence or on
+the next line fails; one with only one of the two is reported. Findings that existed at the baseline, cut from the default staging head (2026-12-09T00:12:24-05:00, @4b66430e),
 are listed in `config/attribution/baseline.json`; they are reported, not failed, and are fixed over
 time. Exemptions (30 days at most, with a reason) go in `config/attribution/exemptions.json`.
