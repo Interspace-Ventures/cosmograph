@@ -4,6 +4,9 @@
 # Zero-dependency script: no install, no cache, no secrets (public repo: read-only token, nothing
 # else).
 # Full history so commit messages since config/attribution/check.json baselineCommit are scanned.
+# CI tokens: a job-level `env: ENTIRE_TOKEN: ''` does not blank the injected token on Depot, so there
+# is none. The run step drops ENTIRE_TOKEN, DEPOT_TOKEN and DEPOT_CACHE_TOKEN with `env -u`, and
+# setup-node gets a step-level blank. actions/checkout keeps ENTIRE_TOKEN (it fetches through it).
 name: Attribution check
 
 on:
@@ -22,14 +25,14 @@ jobs:
   attribution:
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
-    env:
-      ENTIRE_TOKEN: ''
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        env:
+          ENTIRE_TOKEN: ''
         with:
           node-version-file: .node-version
       - name: check:attribution
