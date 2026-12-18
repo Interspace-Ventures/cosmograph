@@ -1,0 +1,56 @@
+# Scratch full gate for draft PR head (attribution-fleet v4, Overwatch call 2026-12-18). Runs only on
+# pushes to agent/gate-attr-1218-cosmograph. No secrets, no continue-on-error: any failed step fails the job.
+name: gate-attr-1218 (cosmograph)
+
+on:
+  push:
+    branches: ['agent/gate-attr-1218-cosmograph']
+
+permissions:
+  contents: read
+
+env:
+  CI: 'true'
+
+jobs:
+  gate:
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: tested PR head (HEAD^)
+        run: git log -2 --format='%H %s'; echo "PR_HEAD=$(git rev-parse HEAD^)"
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: 11.9.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24.22.3
+      - name: install
+        run: env -u ENTIRE_TOKEN -u BIRD_API_KEY pnpm install --frozen-lockfile
+      - name: typecheck
+        if: success() || failure()
+        run: env -u ENTIRE_TOKEN -u BIRD_API_KEY pnpm run typecheck
+      - name: lint (eslint, retired names)
+        if: success() || failure()
+        run: env -u ENTIRE_TOKEN -u BIRD_API_KEY pnpm run lint
+      - name: check:attribution
+        if: success() || failure()
+        run: env -u ENTIRE_TOKEN -u BIRD_API_KEY pnpm run check:attribution
+      - name: tests (convex)
+        if: success() || failure()
+        run: env -u ENTIRE_TOKEN -u BIRD_API_KEY pnpm run test:convex
+      - name: tests (server)
+        if: success() || failure()
+        run: env -u ENTIRE_TOKEN -u BIRD_API_KEY pnpm run test:server
+      - name: tests (deploy)
+        if: success() || failure()
+        run: env -u ENTIRE_TOKEN -u BIRD_API_KEY pnpm run test:deploy
+      - name: release check
+        if: success() || failure()
+        run: env -u ENTIRE_TOKEN -u BIRD_API_KEY pnpm run release:check
+      - name: build (deploy:build)
+        if: success() || failure()
+        run: env -u ENTIRE_TOKEN -u BIRD_API_KEY pnpm run deploy:build
