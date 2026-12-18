@@ -22,6 +22,8 @@ jobs:
   attribution:
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 5
+    env:
+      ENTIRE_TOKEN: ''
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,4 +33,4 @@ jobs:
         with:
           node-version-file: .node-version
       - name: check:attribution
-        run: env -u ENTIRE_TOKEN node scripts/check-attribution.mjs
+        run: env -u ENTIRE_TOKEN -u DEPOT_TOKEN -u DEPOT_CACHE_TOKEN node scripts/check-attribution.mjs
