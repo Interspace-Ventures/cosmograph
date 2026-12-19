@@ -1,0 +1,32 @@
+{
+  "$comment": "pnpm run check:attribution (scripts/check-attribution.mjs, a pinned unmodified copy of exo packages/attribution-check/bin/check-attribution.mjs @095f543e; exo is the source of truth). Fleet rule: docs/fleet/ATTRIBUTION.md. Fails a credit to Samir with neither his verbatim quote nor a message id; reports one with only one of the two. Findings in config/attribution/baseline.json are reported, never failed.",
+  "subject": "Samir",
+  "scan": [
+    "**/*.md",
+    "**/*.mdx",
+    "docs/**",
+    "config/feature-manifests/**",
+    ".entire/**"
+  ],
+  "exclude": [
+    "**/node_modules/**",
+    "**/.next/**",
+    "**/dist/**",
+    "vendor/**"
+  ],
+  "extensions": [
+    ".md",
+    ".mdx",
+    ".txt",
+    ".json",
+    ".yml",
+    ".yaml"
+  ],
+  "references": [
+    "\\[S\\d{3}(?:\\s*[,/]\\s*S?\\d{3})*\\]"
+  ],
+  "baselineCommit": "4b66430e158b3b7c00d6895398e9fd16059e5b7f",
+  "baselineDate": "2026-12-09T00:12:24-05:00",
+  "baselineFile": "config/attribution/baseline.json",
+  "exemptionsFile": "config/attribution/exemptions.json"
+}

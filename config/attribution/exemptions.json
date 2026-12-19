@@ -1,0 +1,4 @@
+{
+  "$comment": "check:attribution exemptions. Each entry: file (path or commit:<sha prefix>), match (12+ chars), reason (10+ chars), expires (YYYY-MM-DD, at most 30 days ahead). See exo packages/attribution-check/README.md.",
+  "exemptions": []
+}

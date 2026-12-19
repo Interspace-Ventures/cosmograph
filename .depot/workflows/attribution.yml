@@ -1,0 +1,42 @@
+# Depot CI: check:attribution on every push to any branch (docs/fleet/ATTRIBUTION.md).
+# Runs on Depot, reported on the Entire trail; not a GitHub Actions job and never part of the Render
+# deploy gate (cosmograph-staging's buildCommand runs `pnpm run gate`, which runs `pnpm run lint`).
+# Zero-dependency script: no install, no cache, no secrets (public repo: read-only token, nothing
+# else).
+# Full history so commit messages since config/attribution/check.json baselineCommit are scanned.
+# CI tokens: a job-level `env: ENTIRE_TOKEN: ''` does not blank the injected token on Depot, so there
+# is none. The run step drops ENTIRE_TOKEN, DEPOT_TOKEN and DEPOT_CACHE_TOKEN with `env -u`, and
+# setup-node gets a step-level blank. actions/checkout keeps ENTIRE_TOKEN (it fetches through it).
+# Residuals: actions/checkout and actions/setup-node still see DEPOT_TOKEN and DEPOT_CACHE_TOKEN
+# (blanking those on uses: steps is untested); whether DEPOT_TOKEN is scoped to the job or to the
+# org is unknown.
+name: Attribution check
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: attribution-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  attribution:
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        env:
+          ENTIRE_TOKEN: ''
+        with:
+          node-version-file: .node-version
+      - name: check:attribution
+        run: env -u ENTIRE_TOKEN -u DEPOT_TOKEN -u DEPOT_CACHE_TOKEN node scripts/check-attribution.mjs
