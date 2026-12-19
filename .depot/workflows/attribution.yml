@@ -7,6 +7,9 @@
 # CI tokens: a job-level `env: ENTIRE_TOKEN: ''` does not blank the injected token on Depot, so there
 # is none. The run step drops ENTIRE_TOKEN, DEPOT_TOKEN and DEPOT_CACHE_TOKEN with `env -u`, and
 # setup-node gets a step-level blank. actions/checkout keeps ENTIRE_TOKEN (it fetches through it).
+# Residuals: actions/checkout and actions/setup-node still see DEPOT_TOKEN and DEPOT_CACHE_TOKEN
+# (blanking those on uses: steps is untested); whether DEPOT_TOKEN is scoped to the job or to the
+# org is unknown.
 name: Attribution check
 
 on:
