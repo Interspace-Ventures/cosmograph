@@ -7,7 +7,8 @@ import { ConvexError } from "convex/values";
  * Everything read here is plain, non-secret env on the Convex deployment, set
  * by Exo delivery. Stripe secrets are deliberately NOT here: the Node action
  * reads the Stripe secret key and the webhook signing secret from Cosmograph's
- * Bitwarden Secrets Manager project at runtime (lib/bwsSecrets.ts), in memory
+  * 1Password (BC35; OP_SERVICE_ACCOUNT_TOKEN + optional OP_VAULT, item titles =
+ * the secret names below), Bitwarden only as fallback (lib/bwsSecrets.ts), in memory
  * only. The only secret on the deployment is the read-only machine-account
  * access token BWS_ACCESS_TOKEN.
  *
@@ -92,6 +93,30 @@ export function bwsUrl(raw: string | undefined, fallback: string): string | null
   } catch {
     return null;
   }
+}
+
+/**
+ * Secret names only, for 1Password deployments (BC35): the 1Password item
+ * titles are the same names the Bitwarden project used. The Bitwarden ids are
+ * left blank, so the Bitwarden fallback stays off unless BWS_ORGANIZATION_ID
+ * and BWS_PROJECT_ID are set too.
+ */
+export function secretNamesOnlyConfig(
+  env: Env,
+  names: { secretKeyEnv: string; webhookSecretEnv: string },
+): BwsConfig | null {
+  const secretKeyName = env[names.secretKeyEnv]?.trim() ?? "";
+  const webhookSecretName = env[names.webhookSecretEnv]?.trim() ?? "";
+  if (!SECRET_NAME.test(secretKeyName) || !SECRET_NAME.test(webhookSecretName)) return null;
+  if (secretKeyName === webhookSecretName) return null;
+  return {
+    organizationId: "",
+    projectId: "",
+    secretKeyName,
+    webhookSecretName,
+    apiUrl: DEFAULT_BWS_API_URL,
+    identityUrl: DEFAULT_BWS_IDENTITY_URL,
+  };
 }
 
 /** Where the Stripe secrets live in Bitwarden, or null when unconfigured. */
@@ -200,10 +225,14 @@ export function billingConfig(env: Env = process.env): BillingConfig | null {
   if (!PRICE_ID.test(annual) || !PRICE_ID.test(lifetime) || annual === lifetime) {
     return null;
   }
-  const bws = bwsConfigFromEnv(env, {
+    const secretNames = {
     secretKeyEnv: "BWS_STRIPE_SECRET_KEY_NAME",
     webhookSecretEnv: "BWS_STRIPE_WEBHOOK_SECRET_NAME",
-  });
+  };
+  const onePasswordSet = (env.OP_SERVICE_ACCOUNT_TOKEN?.trim() ?? "") !== "";
+  const bws =
+    bwsConfigFromEnv(env, secretNames) ??
+    (onePasswordSet ? secretNamesOnlyConfig(env, secretNames) : null);
   if (!bws) return null;
   const mode = env.STRIPE_MODE?.trim() || "test";
   if (mode !== "test" && mode !== "live") return null;
