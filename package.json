@@ -36,6 +36,7 @@
   },
   "description": "**A scientist's life's work, rendered as a galaxy you can fly through.**",
   "dependencies": {
+    "@1password/sdk": "0.6.0",
     "@bitwarden/sdk-wasm": "0.1.0",
     "convex": "^1.51.1",
     "openai": "^7.69.0",

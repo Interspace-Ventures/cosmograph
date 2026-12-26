@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Convex deploy for Cosmograph with the deploy key from Bitwarden Secrets Manager, so nobody runs
+ * Convex deploy for Cosmograph with the deploy key from 1Password (BC35, 2026-12-25; Bitwarden only as a
+ * logged cutover fallback, see secrets.mjs), so nobody runs
  * `npx convex deploy` (or `env set`) in a terminal (Samir, 2026-11-06; docs/runbooks/no-owner-terminal.md).
  * Render runs it as cosmograph-staging's Pre-Deploy Command, so every staging deploy pushes the
  * Convex functions first. Mirrors Construct's and Exo's scripts/convex/deploy-from-bitwarden.mjs
@@ -17,18 +18,21 @@
  *   production  marvelous-grouse-975  prod:marvelous-grouse-975|…
  * COSMOGRAPH_CONVEX_EXPECTED_DEPLOYMENT and VITE_CONVEX_URL, when set, must agree with it.
  *
- * The key: the Bitwarden secret CONVEX_DEPLOY_KEY (override COSMOGRAPH_BWS_CONVEX_KEY_NAME) in the
- * project BWS_PROJECT_ID, read with the one read-only BWS_ACCESS_TOKEN on the service. There is no
- * plain-env key path: a Convex key never sits in Render's env.
+ * The key: the 1Password item CONVEX_DEPLOY_KEY (override COSMOGRAPH_CONVEX_KEY_NAME; the old
+ * COSMOGRAPH_BWS_CONVEX_KEY_NAME is still honoured) in the one vault the read-only
+ * OP_SERVICE_ACCOUNT_TOKEN on the service can see. Until the cutover is done, a name 1Password lacks is
+ * read from the Bitwarden project (BWS_ACCESS_TOKEN / BWS_PROJECT_ID) and logged as a FALLBACK;
+ * COSMOGRAPH_BITWARDEN_FALLBACK=off ends that. The file keeps its name so the Render pre-deploy command
+ * does not change. There is no plain-env key path: a Convex key never sits in Render's env.
  *
- * Before the push, every Bitwarden secret CONVEX_ENV_<NAME> in that project is set as Convex env
+ * Before the push, every secret CONVEX_ENV_<NAME> (same sources) is set as Convex env
  * <NAME> (add/update only; COSMOGRAPH_CONVEX_ENV_SYNC=off turns it off). After the push, read-only
  * smoke checks: GET /health and an Ask Cosmo CORS preflight on https://<deployment>.convex.site.
  *
  * Hard stops (exit 1, nothing deployed): production unless COSMOGRAPH_DEPLOYMENT_ENVIRONMENT=production
  * AND COSMOGRAPH_ALLOW_PROD_CONVEX_DEPLOY=1 (checked before any secret is fetched); the key is for
  * another deployment than the environment's. Skips (exit 0): COSMOGRAPH_CONVEX_PREDEPLOY=off; Render
- * PR previews (IS_PULL_REQUEST=true) unless CONVEX_PREVIEW_PUSH=true; --pre-deploy with no token.
+ * PR previews (IS_PULL_REQUEST=true) unless CONVEX_PREVIEW_PUSH=true; --pre-deploy with no token at all.
  * The key reaches the Convex CLI through its environment only, is never printed, and the CLI's
  * output is scrubbed of it as a second guard.
  */
@@ -36,7 +40,7 @@ import { spawn } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { BitwardenError, fetchProjectSecrets, readBitwardenConfig } from "./bitwarden.mjs";
+import { SecretsError, fallbackOff, loadSecrets, secretsConfigured } from "./secrets.mjs";
 import { CONVEX_ENV_PREFIX, syncConvexEnv } from "./convex-env.mjs";
 
 export const STAGING_DEPLOYMENT = "shiny-magpie-750";
@@ -218,15 +222,8 @@ export async function main(argv = process.argv.slice(2), env = process.env, deps
     return 1;
   }
 
-  let config;
-  try {
-    config = readBitwardenConfig(env);
-  } catch (err) {
-    error(`${TAG} ${err instanceof BitwardenError ? err.message : "bad Bitwarden configuration"}; stopping.`);
-    return 1;
-  }
-  if (!config) {
-    const line = `${TAG} BWS_ACCESS_TOKEN is not set; skipping the Convex push for ${environment}. Set BWS_ACCESS_TOKEN on this service to push Convex on every deploy.`;
+  if (!secretsConfigured(env)) {
+    const line = `${TAG} neither OP_SERVICE_ACCOUNT_TOKEN nor BWS_ACCESS_TOKEN is set; skipping the Convex push for ${environment}. Set OP_SERVICE_ACCOUNT_TOKEN on this service to push Convex on every deploy.`;
     if (preDeploy) {
       log(line);
       return 0;
@@ -235,29 +232,37 @@ export async function main(argv = process.argv.slice(2), env = process.env, deps
     return 1;
   }
 
-  const keyName = env.COSMOGRAPH_BWS_CONVEX_KEY_NAME?.trim() || "CONVEX_DEPLOY_KEY";
+  const keyName = env.COSMOGRAPH_CONVEX_KEY_NAME?.trim() || env.COSMOGRAPH_BWS_CONVEX_KEY_NAME?.trim() || "CONVEX_DEPLOY_KEY";
   if (!KEY_NAME.test(keyName)) {
-    error(`${TAG} COSMOGRAPH_BWS_CONVEX_KEY_NAME is not an UPPER_SNAKE key name; stopping.`);
+    error(`${TAG} COSMOGRAPH_CONVEX_KEY_NAME is not an UPPER_SNAKE key name; stopping.`);
     return 1;
   }
   let key = "";
   let values = new Map();
+  let keySource = "1password";
   try {
-    const fetched = await (deps.fetchSecrets ?? fetchProjectSecrets)(config, (name) => name === keyName || name.startsWith(CONVEX_ENV_PREFIX));
+    const fetched = await loadSecrets(env, (name) => name === keyName || name.startsWith(CONVEX_ENV_PREFIX), {
+      log,
+      tag: TAG,
+      fetchOnePassword: deps.fetchOnePassword,
+      fetchBitwarden: deps.fetchSecrets,
+      readFile: deps.readFile,
+    });
     if (fetched.ambiguous.includes(keyName)) {
-      error(`${TAG} more than one Bitwarden secret is named ${keyName} in the project; stopping.`);
+      error(`${TAG} more than one secret is named ${keyName}; stopping.`);
       return 1;
     }
-    for (const name of fetched.ambiguous) log(`${TAG} env: more than one Bitwarden secret is named ${name}; skipping it.`);
+    for (const name of fetched.ambiguous) log(`${TAG} env: more than one secret is named ${name}; skipping it.`);
     values = fetched.values;
+    keySource = fetched.sources.get(keyName) ?? fetched.source;
     key = (values.get(keyName) ?? "").trim();
     values.delete(keyName);
   } catch (err) {
-    error(`${TAG} ${(err instanceof BitwardenError ? err.message : "could not load from Bitwarden").replace(/\.$/, "")}; stopping.`);
+    error(`${TAG} ${(err instanceof SecretsError ? err.message : "could not load secrets").replace(/\.$/, "")}; stopping.`);
     return 1;
   }
   if (!key) {
-    error(`${TAG} no Bitwarden secret named ${keyName} in the project; stopping.`);
+    error(`${TAG} no secret named ${keyName} in 1Password${fallbackOff(env) ? "" : " or Bitwarden"}; stopping.`);
     return 1;
   }
 
@@ -267,7 +272,7 @@ export async function main(argv = process.argv.slice(2), env = process.env, deps
     return 1;
   }
   const deployment = verdict.deployment;
-  log(`${TAG} ${keyName} from Bitwarden is for ${deployment} (${environment}, expected); ${dryRun ? "dry run, not deploying" : "deploying"}.`);
+  log(`${TAG} ${keyName} from ${keySource === "bitwarden" ? "Bitwarden (FALLBACK)" : "1Password"} is for ${deployment} (${environment}, expected); ${dryRun ? "dry run, not deploying" : "deploying"}.`);
 
   if (isOff(env.COSMOGRAPH_CONVEX_ENV_SYNC)) {
     log(`${TAG} env: COSMOGRAPH_CONVEX_ENV_SYNC is off; Convex env left as is.`);

@@ -4,6 +4,8 @@ import { test } from "node:test";
 import { fetchProjectSecrets, readBitwardenConfig } from "./bitwarden.mjs";
 import { convexEnvFromBitwarden, planEnvChanges } from "./convex-env.mjs";
 import { deployArgs, guardDeploy, main, scrub } from "./deploy-from-bitwarden.mjs";
+import { OnePasswordError, itemSecretValue } from "./onepassword.mjs";
+import { reconcileNames } from "./secrets.mjs";
 
 const ORG = "26d8cde4-6650-4416-b799-b4f90104b84c";
 const PROJECT = "11111111-2222-4333-8444-555555555555";
@@ -185,4 +187,89 @@ test("env sync helpers never sync CONVEX_* names and never delete", () => {
 test("scrub and deployArgs", () => {
   assert.equal(scrub(`x ${STAGING_KEY} y`, STAGING_KEY), "x [redacted] y");
   assert.deepEqual(deployArgs({}).slice(-2), ["--message", "render pre-deploy"]);
+});
+
+// BC35 (2026-12-25): 1Password first, Bitwarden only as a logged fallback.
+const OP_TOKEN = "ops_" + "A".repeat(40);
+const opEnv = (extra = {}) => stagingEnv({ OP_SERVICE_ACCOUNT_TOKEN: OP_TOKEN, ...extra });
+function opHarness(opItems, bwsItems, opts = {}) {
+  const h = harness(bwsItems, opts);
+  h.calls.op = 0;
+  h.deps.fetchOnePassword = async (config, names) => {
+    h.calls.op += 1;
+    assert.equal(config.token, OP_TOKEN);
+    assert.equal(names, null);
+    if (opts.opFails) throw new OnePasswordError("Cosmograph secrets: 1Password refused the service account token (Error: the token was refused).");
+    return { values: new Map(Object.entries(opItems)), ambiguous: opts.opAmbiguous ?? [], vaultId: "v" };
+  };
+  return h;
+}
+const allLines = (calls) => [...calls.log, ...calls.error].join("\n");
+
+test("1Password first: deploy key and CONVEX_ENV_* come from 1Password; reconcile logs names only", async () => {
+  const { deps, calls } = opHarness(
+    { CONVEX_DEPLOY_KEY: STAGING_KEY, CONVEX_ENV_ASK_PER_MINUTE: "12", UNRELATED: "x" },
+    { CONVEX_DEPLOY_KEY: STAGING_KEY, CONVEX_ENV_ASK_PER_MINUTE: "11" },
+  );
+  assert.equal(await main(["--pre-deploy"], opEnv(), deps), 0);
+  assert.equal(calls.op, 1);
+  assert.equal(calls.deploy[0].key, STAGING_KEY);
+  assert.deepEqual([...calls.sync[0].values], [["CONVEX_ENV_ASK_PER_MINUTE", "12"]]);
+  const text = allLines(calls);
+  assert.match(text, /CONVEX_DEPLOY_KEY from 1Password is for shiny-magpie-750/);
+  assert.match(text, /reconcile \(names only\): same 1; DIFFER 1 \[CONVEX_ENV_ASK_PER_MINUTE\]/);
+  assert.doesNotMatch(text, /FALLBACK/);
+  assert.ok(!text.includes("eyFAKE") && !text.includes(OP_TOKEN));
+});
+
+test("a name 1Password lacks comes from Bitwarden and is logged as FALLBACK", async () => {
+  const { deps, calls } = opHarness({ CONVEX_DEPLOY_KEY: STAGING_KEY }, { CONVEX_DEPLOY_KEY: STAGING_KEY, CONVEX_ENV_ASK_PER_MINUTE: "12" });
+  assert.equal(await main(["--pre-deploy"], opEnv(), deps), 0);
+  assert.deepEqual([...calls.sync[0].values], [["CONVEX_ENV_ASK_PER_MINUTE", "12"]]);
+  assert.match(allLines(calls), /FALLBACK used for CONVEX_ENV_ASK_PER_MINUTE/);
+});
+
+test("1Password down: Bitwarden fallback is logged; fallback off stops the deploy", async () => {
+  const down = opHarness({}, { CONVEX_DEPLOY_KEY: STAGING_KEY }, { opFails: true });
+  assert.equal(await main(["--pre-deploy"], opEnv(), down.deps), 0);
+  assert.match(allLines(down.calls), /1Password unavailable: .*token was refused/);
+  assert.match(allLines(down.calls), /FALLBACK used: every secret from Bitwarden/);
+  assert.match(allLines(down.calls), /CONVEX_DEPLOY_KEY from Bitwarden \(FALLBACK\)/);
+
+  const off = opHarness({}, { CONVEX_DEPLOY_KEY: STAGING_KEY }, { opFails: true });
+  assert.equal(await main(["--pre-deploy"], opEnv({ COSMOGRAPH_BITWARDEN_FALLBACK: "off" }), off.deps), 1);
+  assert.equal(off.calls.fetched, 0);
+  assert.equal(off.calls.deploy.length, 0);
+});
+
+test("fallback off with 1Password healthy: Bitwarden is never read", async () => {
+  const { deps, calls } = opHarness({ CONVEX_DEPLOY_KEY: STAGING_KEY }, { CONVEX_DEPLOY_KEY: "prod:other-thing-1|eyFAKE" });
+  assert.equal(await main(["--pre-deploy"], opEnv({ COSMOGRAPH_BITWARDEN_FALLBACK: "off" }), deps), 0);
+  assert.equal(calls.fetched, 0);
+  assert.equal(calls.deploy[0].key, STAGING_KEY);
+});
+
+test("only OP_SERVICE_ACCOUNT_TOKEN set (no Bitwarden at all) deploys; a malformed token stops", async () => {
+  const env = opEnv();
+  delete env.BWS_ACCESS_TOKEN;
+  const ok = opHarness({ CONVEX_DEPLOY_KEY: STAGING_KEY }, {});
+  assert.equal(await main(["--pre-deploy"], env, ok.deps), 0);
+  assert.equal(ok.calls.fetched, 0);
+  const bad = opHarness({ CONVEX_DEPLOY_KEY: STAGING_KEY }, {});
+  assert.equal(await main(["--pre-deploy"], { ...env, OP_SERVICE_ACCOUNT_TOKEN: "not-a-token" }, bad.deps), 1);
+  assert.equal(bad.calls.op, 0);
+  assert.doesNotMatch(allLines(bad.calls), /not-a-token/);
+});
+
+test("1Password ambiguity on the deploy key stops", async () => {
+  const { deps, calls } = opHarness({}, { CONVEX_DEPLOY_KEY: STAGING_KEY }, { opAmbiguous: ["CONVEX_DEPLOY_KEY"] });
+  assert.equal(await main(["--pre-deploy"], opEnv(), deps), 1);
+  assert.equal(calls.deploy.length, 0);
+});
+
+test("reconcileNames and itemSecretValue", () => {
+  const r = reconcileNames(new Map([["A", "1"], ["B", "2"], ["D", "4"]]), new Map([["A", "1"], ["B", "x"], ["C", "3"]]));
+  assert.deepEqual(r, { same: ["A"], differ: ["B"], onlyBws: ["C"], onlyOp: ["D"] });
+  assert.equal(itemSecretValue({ fields: [{ id: "password", title: "password", fieldType: "Concealed", value: " v " }] }), "v");
+  assert.equal(itemSecretValue({ fields: [{ id: "x", title: "x", fieldType: "Text", value: "v" }] }), null);
 });

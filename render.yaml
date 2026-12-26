@@ -13,12 +13,14 @@
 # pnpm for repos with pnpm-lock.yaml, and pnpm switches itself to the
 # packageManager version (pnpm@11.9.0) from package.json.
 #
-# Secrets: none in platform env. The only secret this app gets on the host is
-# one read-only Bitwarden Secrets Manager machine-account access token,
-# BWS_ACCESS_TOKEN (sync: false, set by hand in the dashboard), for a machine
-# account that can read only that service's Cosmograph project. The server
-# reads the EXO intake secret from that project by key name at boot
-# (artifacts/api-server/src/lib/runtimeSecrets.ts). Ask Cosmo does not run
+# Secrets: none in platform env. The secret this app gets on the host is one
+# read-only 1Password service account token, OP_SERVICE_ACCOUNT_TOKEN
+# (sync: false, set by hand in the dashboard), for a service account that can
+# read only that service's Cosmograph vault (BC35, 2026-12-25: Bitwarden
+# sunset). The server reads the EXO intake secret from that vault by item
+# title at boot (artifacts/api-server/src/lib/runtimeSecrets.ts). The old
+# Bitwarden token (BWS_ACCESS_TOKEN) stays only as a logged cutover fallback
+# until COSMOGRAPH_BITWARDEN_FALLBACK=off and it is removed. Ask Cosmo does not run
 # here: it is a Convex HTTP action on the Convex AI Gateway (convex/http.ts),
 # so there is no model key on Render, and its caps (ASK_*) are Convex env.
 # On staging the same token also feeds the Convex pre-deploy; see
@@ -109,6 +111,11 @@ services:
         value: "10"
       - key: FEEDBACK_DAILY_GLOBAL
         value: "300"
+      # 1Password (BC35): the read-only service account token for this
+      # service's Cosmograph vault. The one secret on the host; set in the
+      # dashboard. Read first by the server and the Convex pre-deploy.
+      - key: OP_SERVICE_ACCOUNT_TOKEN
+        sync: false
       # Convex pre-deploy (scripts/convex/deploy-from-bitwarden.mjs). The token
       # is the only secret: a read-only Bitwarden machine account
       # (cosmograph-staging) that can see only the "Cosmograph Staging" project,
@@ -197,6 +204,11 @@ services:
         value: report-only
       - key: CSP_CONNECT_SRC
         value: https://marvelous-grouse-975.convex.cloud wss://marvelous-grouse-975.convex.cloud https://marvelous-grouse-975.convex.site https://befitting-bullfrog-619.convex.site
+      # 1Password (BC35): the read-only service account token for this
+      # service's Cosmograph vault. The one secret on the host; set in the
+      # dashboard. Read first by the server and the Convex pre-deploy.
+      - key: OP_SERVICE_ACCOUNT_TOKEN
+        sync: false
       # Bitwarden Secrets Manager: the access token is the only secret. The
       # organization and project ids are not secret but are only known once
       # the project exists, so they are set in the dashboard too.
