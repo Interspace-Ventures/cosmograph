@@ -56,7 +56,8 @@ export function reconcileNames(op, bws) {
  * where source is "1password" | "bitwarden" | "mixed". Throws SecretsError (our message) when nothing
  * can be read.
  *
- * deps: fetchOnePassword(config, names) -> { values, ambiguous }, fetchBitwarden(config, wanted) -> { values, ambiguous }, log.
+ * deps: fetchOnePassword(config, wanted: (name) => boolean) -> { values, ambiguous, unusable } (unusable names
+ * fail closed and never fall back), fetchBitwarden(config, wanted) -> { values, ambiguous }, log.
  */
 export async function loadSecrets(env, wanted, deps = {}) {
   const log = deps.log ?? console.log;
