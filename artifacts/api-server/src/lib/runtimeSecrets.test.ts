@@ -10,6 +10,7 @@ import {
   type BwsClientLike,
   type BwsSecret,
 } from "./runtimeSecrets";
+import type { OnePasswordClientFactory, OnePasswordClientLike, OpItem } from "./onePassword";
 
 const OPENAI = "sk-proj-test0000000000000000000000000000";
 const INTAKE = "intake-hmac-test-0123456789abcdefghijklmnopqrstuvwxyz";
@@ -144,9 +145,9 @@ test("hosted: env secrets are ignored (named, never echoed) without a token", as
     },
   });
   assert.equal(runtimeSecret("exoIntakeSecret"), null);
-  assert.equal(secretStatus("exoIntakeSecret").reason, "bws-token-missing");
+  assert.equal(secretStatus("exoIntakeSecret").reason, "token-missing");
   assert.ok(lines.some((l) => l.includes("EXO_INTAKE_SECRET is set in the host env")));
-  assert.ok(lines.some((l) => l.includes("BWS_ACCESS_TOKEN is not set")));
+  assert.ok(lines.some((l) => l.includes("OP_SERVICE_ACCOUNT_TOKEN is not set")));
   assertNoSecretsLogged(lines);
 });
 
@@ -159,18 +160,6 @@ test("hosted: env secrets are ignored even when Bitwarden is configured", async 
   });
   assert.equal(runtimeSecret("exoIntakeSecret"), null);
   assert.equal(secretStatus("exoIntakeSecret").reason, "secret-not-found");
-});
-
-test("a leftover 1Password token is named in a warning and never used", async () => {
-  resetRuntimeSecrets();
-  const { log, lines } = capture();
-  await loadRuntimeSecrets({
-    env: { NODE_ENV: "production", OP_SERVICE_ACCOUNT_TOKEN: "ops_leftover" },
-    log,
-  });
-  assert.equal(secretStatus("exoIntakeSecret").reason, "bws-token-missing");
-  assert.ok(lines.some((l) => l.includes("OP_SERVICE_ACCOUNT_TOKEN is still set")));
-  assert.ok(!lines.some((l) => l.includes("ops_leftover")));
 });
 
 test("local dev: falls back to env only when no token is set", async () => {
@@ -275,4 +264,209 @@ test("fails closed: config missing, key name missing/invalid, ambiguous, empty, 
   });
   assert.equal(secretStatus("exoIntakeSecret").reason, "lookup-failed");
   assert.equal(runtimeSecret("exoIntakeSecret"), null);
+});
+
+// ---- 1Password first (BC35) ----
+
+const OP_TOKEN = "ops_test0000000000000000000000000000000000";
+const OP_HOSTED = { ...HOSTED, OP_SERVICE_ACCOUNT_TOKEN: OP_TOKEN };
+
+type OpEntry = { title: string; value: string };
+
+function fakeOp(
+  entries: OpEntry[],
+  calls: { tokens: string[]; gets: string[][] } = { tokens: [], gets: [] },
+  vaults = [{ id: "aaaaaaaaaaaaaaaaaaaaaaaaaa", title: "cosmograph-production" }],
+): OnePasswordClientFactory {
+  const items: OpItem[] = entries.map((e, i) => ({
+    id: `i${i}`,
+    title: e.title,
+    fields: [{ id: "password", title: "password", fieldType: "Concealed", value: e.value }],
+  }));
+  const client: OnePasswordClientLike = {
+    listVaults: async () => vaults,
+    listItems: async () => items.map(({ id, title }) => ({ id, title })),
+    getItems: async (_vault, ids) => {
+      calls.gets.push(ids);
+      return items.filter((i) => ids.includes(i.id));
+    },
+  };
+  return async (token) => {
+    calls.tokens.push(token);
+    return client;
+  };
+}
+
+const neverBws: BwsClientFactory = async () => {
+  throw new Error("Bitwarden must not be called");
+};
+
+function assertNoTokensLogged(lines: string[]) {
+  assertNoSecretsLogged(lines);
+  for (const line of lines) assert.ok(!line.includes(OP_TOKEN), "the 1Password token was logged");
+}
+
+test("1Password first: the intake secret comes from the item titled by its key name; Bitwarden is not read", async () => {
+  resetRuntimeSecrets();
+  const calls = { tokens: [] as string[], gets: [] as string[][] };
+  const { log, lines } = capture();
+  const status = await loadRuntimeSecrets({
+    env: OP_HOSTED,
+    log,
+    opFactory: fakeOp([{ title: HOSTED.BWS_EXO_INTAKE_SECRET_NAME, value: INTAKE }, { title: "OTHER", value: INTAKE_OTHER }], calls),
+    factory: neverBws,
+  });
+  assert.deepEqual(calls.tokens, [OP_TOKEN]);
+  assert.deepEqual(calls.gets, [["i0"]]);
+  assert.equal(runtimeSecret("exoIntakeSecret"), INTAKE);
+  assert.deepEqual(status.exoIntakeSecret, { ready: true, source: "onepassword", reason: "ok" });
+  assert.ok(!lines.some((l) => l.includes("FALLBACK")));
+  assertNoTokensLogged(lines);
+});
+
+test("1Password lacks the item: Bitwarden fallback is used and logged by name", async () => {
+  resetRuntimeSecrets();
+  const { log, lines } = capture();
+  await loadRuntimeSecrets({
+    env: OP_HOSTED,
+    log,
+    opFactory: fakeOp([]),
+    factory: fakeBws([{ key: HOSTED.BWS_EXO_INTAKE_SECRET_NAME, value: INTAKE }]),
+  });
+  assert.equal(runtimeSecret("exoIntakeSecret"), INTAKE);
+  assert.deepEqual(secretStatus("exoIntakeSecret"), { ready: true, source: "bitwarden", reason: "ok" });
+  assert.ok(lines.some((l) => l.includes(`FALLBACK used for ${HOSTED.BWS_EXO_INTAKE_SECRET_NAME}`)));
+  assertNoTokensLogged(lines);
+});
+
+test("1Password unreadable: everything falls back to Bitwarden; SDK text is never logged", async () => {
+  resetRuntimeSecrets();
+  const { log, lines } = capture();
+  await loadRuntimeSecrets({
+    env: OP_HOSTED,
+    log,
+    opFactory: async () => {
+      throw new Error(`unauthorized ${INTAKE}`);
+    },
+    factory: fakeBws([{ key: HOSTED.BWS_EXO_INTAKE_SECRET_NAME, value: INTAKE }]),
+  });
+  assert.equal(runtimeSecret("exoIntakeSecret"), INTAKE);
+  assert.equal(secretStatus("exoIntakeSecret").source, "bitwarden");
+  assert.ok(lines.some((l) => l.includes("could not load from 1Password (the token was refused)")));
+  assert.ok(lines.some((l) => l.includes("FALLBACK used: reading Bitwarden")));
+  assert.ok(!lines.some((l) => l.includes("unauthorized")));
+  assertNoTokensLogged(lines);
+});
+
+test("COSMOGRAPH_BITWARDEN_FALLBACK=off: 1Password only, fails closed when the item is missing or 1Password is down", async () => {
+  resetRuntimeSecrets();
+  await loadRuntimeSecrets({
+    env: { ...OP_HOSTED, COSMOGRAPH_BITWARDEN_FALLBACK: "off" },
+    log: capture().log,
+    opFactory: fakeOp([]),
+    factory: neverBws,
+  });
+  assert.equal(runtimeSecret("exoIntakeSecret"), null);
+  assert.deepEqual(secretStatus("exoIntakeSecret"), { ready: false, source: "onepassword", reason: "secret-not-found" });
+
+  resetRuntimeSecrets();
+  await loadRuntimeSecrets({
+    env: { ...OP_HOSTED, COSMOGRAPH_BITWARDEN_FALLBACK: "off" },
+    log: capture().log,
+    timeoutMs: 20,
+    opFactory: () => new Promise(() => {}),
+    factory: neverBws,
+  });
+  assert.deepEqual(secretStatus("exoIntakeSecret"), { ready: false, source: "onepassword", reason: "lookup-failed" });
+});
+
+test("1Password ambiguous or wrong-shaped item fails closed and never falls back", async () => {
+  resetRuntimeSecrets();
+  await loadRuntimeSecrets({
+    env: OP_HOSTED,
+    log: capture().log,
+    opFactory: fakeOp([
+      { title: HOSTED.BWS_EXO_INTAKE_SECRET_NAME, value: INTAKE },
+      { title: HOSTED.BWS_EXO_INTAKE_SECRET_NAME, value: INTAKE_OTHER },
+    ]),
+    factory: neverBws,
+  });
+  assert.deepEqual(secretStatus("exoIntakeSecret"), { ready: false, source: "onepassword", reason: "secret-ambiguous" });
+
+  resetRuntimeSecrets();
+  await loadRuntimeSecrets({
+    env: OP_HOSTED,
+    log: capture().log,
+    opFactory: fakeOp([{ title: HOSTED.BWS_EXO_INTAKE_SECRET_NAME, value: "too short" }]),
+    factory: neverBws,
+  });
+  assert.deepEqual(secretStatus("exoIntakeSecret"), { ready: false, source: "onepassword", reason: "invalid-shape" });
+  assert.equal(runtimeSecret("exoIntakeSecret"), null);
+});
+
+test("malformed 1Password token or token file: named, never echoed; Bitwarden fallback still serves", async () => {
+  resetRuntimeSecrets();
+  const { log, lines } = capture();
+  await loadRuntimeSecrets({
+    env: { ...HOSTED, OP_SERVICE_ACCOUNT_TOKEN: "not-a-token-value-123" },
+    log,
+    opFactory: async () => {
+      throw new Error("must not be called");
+    },
+    factory: fakeBws([{ key: HOSTED.BWS_EXO_INTAKE_SECRET_NAME, value: INTAKE }]),
+  });
+  assert.equal(secretStatus("exoIntakeSecret").source, "bitwarden");
+  assert.ok(lines.some((l) => l.includes("OP_SERVICE_ACCOUNT_TOKEN is not a 1Password service account token")));
+  assert.ok(!lines.some((l) => l.includes("not-a-token-value-123")));
+
+  resetRuntimeSecrets();
+  const calls = { tokens: [] as string[], gets: [] as string[][] };
+  await loadRuntimeSecrets({
+    env: { NODE_ENV: "production", OP_SERVICE_ACCOUNT_TOKEN_FILE: "/etc/secrets/op", BWS_EXO_INTAKE_SECRET_NAME: HOSTED.BWS_EXO_INTAKE_SECRET_NAME },
+    log: capture().log,
+    readFile: (p) => (p === "/etc/secrets/op" ? `${OP_TOKEN}\n` : null),
+    opFactory: fakeOp([{ title: HOSTED.BWS_EXO_INTAKE_SECRET_NAME, value: INTAKE }], calls),
+  });
+  assert.deepEqual(calls.tokens, [OP_TOKEN]);
+  assert.deepEqual(secretStatus("exoIntakeSecret"), { ready: true, source: "onepassword", reason: "ok" });
+});
+
+test("1Password vault selection: OP_VAULT picks one vault; several visible vaults without OP_VAULT fail closed", async () => {
+  const vaults = [
+    { id: "aaaaaaaaaaaaaaaaaaaaaaaaaa", title: "cosmograph-production" },
+    { id: "bbbbbbbbbbbbbbbbbbbbbbbbbb", title: "cosmograph-staging" },
+  ];
+  resetRuntimeSecrets();
+  await loadRuntimeSecrets({
+    env: { ...OP_HOSTED, BWS_ACCESS_TOKEN: "", OP_VAULT: "cosmograph-production" },
+    log: capture().log,
+    opFactory: fakeOp([{ title: HOSTED.BWS_EXO_INTAKE_SECRET_NAME, value: INTAKE }], undefined, vaults),
+  });
+  assert.equal(secretStatus("exoIntakeSecret").source, "onepassword");
+  assert.equal(runtimeSecret("exoIntakeSecret"), INTAKE);
+
+  resetRuntimeSecrets();
+  const { log, lines } = capture();
+  await loadRuntimeSecrets({
+    env: { ...OP_HOSTED, BWS_ACCESS_TOKEN: "" },
+    log,
+    opFactory: fakeOp([{ title: HOSTED.BWS_EXO_INTAKE_SECRET_NAME, value: INTAKE }], undefined, vaults),
+  });
+  assert.deepEqual(secretStatus("exoIntakeSecret"), { ready: false, source: "onepassword", reason: "lookup-failed" });
+  assert.ok(lines.some((l) => l.includes("set OP_VAULT")));
+});
+
+test("no 1Password token: Bitwarden is read as legacy and says so", async () => {
+  resetRuntimeSecrets();
+  const { log, lines } = capture();
+  await loadRuntimeSecrets({
+    env: HOSTED,
+    log,
+    opFactory: async () => {
+      throw new Error("must not be called");
+    },
+    factory: fakeBws([{ key: HOSTED.BWS_EXO_INTAKE_SECRET_NAME, value: INTAKE }]),
+  });
+  assert.equal(secretStatus("exoIntakeSecret").source, "bitwarden");
+  assert.ok(lines.some((l) => l.includes("reading Bitwarden (legacy")));
 });

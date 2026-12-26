@@ -1,37 +1,59 @@
 /**
- * Server secrets for the Express API, loaded once at boot from Cosmograph's
- * Bitwarden Secrets Manager project with @bitwarden/sdk-wasm.
+ * Server secrets for the Express API, loaded once at boot.
  *
- * The only secret on a hosted deployment (Render) is the read-only
- * machine-account access token BWS_ACCESS_TOKEN. Everything else here is
- * non-secret config naming where each secret lives, matching the Convex side
- * (convex/lib/bwsSecrets.ts, convex/lib/billingConfig.ts):
+ * 1Password first (BC35, 2026-12-25: Bitwarden sunset; 1Password is the one
+ * secrets home). The secret on a hosted deployment (Render) is a read-only
+ * 1Password service account token, OP_SERVICE_ACCOUNT_TOKEN, that sees only
+ * that service's Cosmograph vault (./onePassword.ts). Each secret is the item
+ * whose TITLE is its key name; the name comes from non-secret config:
  *
- *   BWS_ORGANIZATION_ID          Bitwarden organization id (UUID)
- *   BWS_PROJECT_ID               Secrets Manager project id (UUID)
- *   BWS_EXO_INTAKE_SECRET_NAME   secret key name, e.g. COSMOGRAPH_PROD_EXO_INTAKE_SECRET
- *   BWS_API_URL / BWS_IDENTITY_URL  optional; default Bitwarden US cloud
+ *   BWS_EXO_INTAKE_SECRET_NAME     secret key name, e.g. COSMOGRAPH_PROD_EXO_INTAKE_SECRET
+ *                                  (the same names the Bitwarden project used)
+ *   OP_SERVICE_ACCOUNT_TOKEN       read-only service account token (ops_...)
+ *   OP_SERVICE_ACCOUNT_TOKEN_FILE  optional: path to a Render Secret File holding it
+ *   OP_VAULT                       optional vault title or id; unset = the one vault the token sees
  *
- * Secrets are found by key name within BWS_PROJECT_ID. A name that matches no
- * secret, or more than one, in that project leaves its feature disabled.
+ * Bitwarden Secrets Manager (@bitwarden/sdk-wasm, BWS_ACCESS_TOKEN) stays only
+ * as a logged cutover fallback, matching scripts/convex/secrets.mjs:
+ *   - a name 1Password lacks is taken from Bitwarden ("FALLBACK used for ...");
+ *   - if 1Password cannot be read at all, every secret comes from Bitwarden;
+ *   - COSMOGRAPH_BITWARDEN_FALLBACK=off ends the fallback;
+ *   - with no 1Password token, Bitwarden is read as before (legacy, logged).
+ * Bitwarden config: BWS_ACCESS_TOKEN, BWS_ORGANIZATION_ID, BWS_PROJECT_ID
+ * (UUIDs), BWS_API_URL / BWS_IDENTITY_URL (optional; default US cloud).
+ *
+ * A name that matches no secret, or more than one, leaves its feature disabled.
+ * A name held by more than one 1Password item is ambiguous and never falls back.
  *
  * Ask Cosmo no longer needs a key here: it runs as a Convex HTTP action on the
  * Convex AI Gateway (convex/lib/aiGateway.ts), where Convex holds the provider
  * credentials.
  *
  * The env fallback (EXO_INTAKE_SECRET) is read only for local development
- * (NODE_ENV !== "production") and only when no access token is set. On a hosted build they are ignored, with a warning
- * naming the variable so it gets removed.
+ * (NODE_ENV !== "production") and only when no token is set. On a hosted build
+ * it is ignored, with a warning naming the variable so it gets removed.
  *
  * Fail closed: a secret that cannot be loaded leaves its feature disabled and
- * reported on /api/health (`integrations`). Secret values are held in this
- * module's memory only, never logged, and never returned by any route; only
- * our own lookup messages are logged, never SDK or server error text.
+ * reported on /api/health (`integrations`, with `source` onepassword |
+ * bitwarden | env | none). Secret values are held in this module's memory
+ * only, never logged, and never returned by any route; only our own lookup
+ * messages are logged, never SDK or server error text.
  */
+
+import { readFileSync } from "node:fs";
+import {
+  OnePasswordLookupError,
+  defaultOnePasswordClientFactory,
+  fetchOnePasswordSecrets,
+  readOnePasswordConfig,
+  type OnePasswordClientFactory,
+  type OnePasswordConfig,
+} from "./onePassword";
 
 export type SecretId = "exoIntakeSecret";
 
-export type SecretSource = "bitwarden" | "env" | "none";
+export type SecretSource = "onepassword" | "bitwarden" | "env" | "none";
+
 
 export type SecretStatus = {
   ready: boolean;
@@ -233,10 +255,143 @@ function snapshot(): Record<SecretId, SecretStatus> {
   ) as Record<SecretId, SecretStatus>;
 }
 
+const OFF = new Set(["0", "false", "off", "no", "disabled"]);
+
+/** COSMOGRAPH_BITWARDEN_FALLBACK=off ends the Bitwarden cutover fallback. */
+export const bitwardenFallbackOff = (env: Env): boolean =>
+  OFF.has((env["COSMOGRAPH_BITWARDEN_FALLBACK"] ?? "").trim().toLowerCase());
+
+const readFileOrNull = (path: string): string | null => {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * 1Password pass. Sets the status of every spec it settles (found, ambiguous,
+ * wrong shape) and returns the specs it could not settle, plus whether
+ * 1Password could be read at all.
+ */
+async function loadFromOnePassword(
+  config: OnePasswordConfig,
+  wanted: readonly SecretSpec[],
+  env: Env,
+  factory: OnePasswordClientFactory,
+  log: LoadLogger,
+  timeoutMs: number,
+): Promise<{ unresolved: SecretSpec[]; readable: boolean }> {
+  const names = wanted.map((spec) => env[spec.nameEnv]!.trim());
+  let got: { values: Map<string, string>; ambiguous: string[] };
+  try {
+    got = await withTimeout(fetchOnePasswordSecrets(config, names, factory), timeoutMs);
+  } catch (err) {
+    const why =
+      err instanceof OnePasswordLookupError || err instanceof LookupError
+        ? err.message
+        : "sdk error";
+    // Only our own lookup messages are logged; SDK errors are not echoed.
+    log.error(`secrets: could not load from 1Password (${why})`);
+    return { unresolved: [...wanted], readable: false };
+  }
+  const unresolved: SecretSpec[] = [];
+  for (const spec of wanted) {
+    const name = env[spec.nameEnv]!.trim();
+    if (got.ambiguous.includes(name)) {
+      set(spec.id, null, { ready: false, source: "onepassword", reason: "secret-ambiguous" });
+      log.error(`secrets: more than one 1Password item is titled by ${spec.nameEnv}; ${spec.id} disabled`);
+      continue;
+    }
+    const value = got.values.get(name);
+    if (value === undefined) {
+      unresolved.push(spec);
+    } else if (!spec.valid(value)) {
+      set(spec.id, null, { ready: false, source: "onepassword", reason: "invalid-shape" });
+      log.error(`secrets: 1Password value for ${spec.nameEnv} has the wrong shape; ${spec.id} disabled`);
+    } else {
+      set(spec.id, value, { ready: true, source: "onepassword", reason: "ok" });
+    }
+  }
+  return { unresolved, readable: true };
+}
+
+/** Bitwarden pass (legacy, or the cutover fallback) for the given specs. */
+async function loadFromBitwarden(
+  token: string,
+  wanted: readonly SecretSpec[],
+  env: Env,
+  factory: BwsClientFactory,
+  log: LoadLogger,
+  timeoutMs: number,
+  fallback: boolean,
+): Promise<void> {
+  const organizationId = env["BWS_ORGANIZATION_ID"]?.trim() ?? "";
+  const projectId = env["BWS_PROJECT_ID"]?.trim() ?? "";
+  const apiUrl = bwsUrl(env["BWS_API_URL"], DEFAULT_BWS_API_URL);
+  const identityUrl = bwsUrl(env["BWS_IDENTITY_URL"], DEFAULT_BWS_IDENTITY_URL);
+  if (!UUID.test(organizationId) || !UUID.test(projectId) || !apiUrl || !identityUrl) {
+    for (const spec of wanted) {
+      set(spec.id, null, { ready: false, source: "bitwarden", reason: "bws-config-missing" });
+    }
+    log.error(
+      "secrets: BWS_ORGANIZATION_ID / BWS_PROJECT_ID (UUIDs) or BWS_API_URL / BWS_IDENTITY_URL (https) are missing or malformed; Bitwarden not read",
+    );
+    return;
+  }
+
+  try {
+    await withTimeout(
+      (async () => {
+        const client = await factory(token, { apiUrl, identityUrl });
+        const names = wanted.map((spec) => env[spec.nameEnv]!.trim());
+        const identifiers = await client.listSecrets(organizationId);
+        const ids = identifiers.filter((s) => names.includes(s.key)).map((s) => s.id);
+        const secrets = ids.length ? await client.getSecrets(ids) : [];
+        for (const spec of wanted) {
+          const name = env[spec.nameEnv]!.trim();
+          const matches = secrets.filter((s) => s.key === name && s.projectId === projectId);
+          const value = matches.length === 1 ? (matches[0]!.value?.trim() ?? "") : "";
+          if (matches.length === 0) {
+            set(spec.id, null, { ready: false, source: "bitwarden", reason: "secret-not-found" });
+            log.error(`secrets: no secret named by ${spec.nameEnv} in the Bitwarden project; ${spec.id} disabled`);
+          } else if (matches.length > 1) {
+            set(spec.id, null, { ready: false, source: "bitwarden", reason: "secret-ambiguous" });
+            log.error(`secrets: more than one secret named by ${spec.nameEnv} in the Bitwarden project; ${spec.id} disabled`);
+          } else if (!value) {
+            set(spec.id, null, { ready: false, source: "bitwarden", reason: "secret-empty" });
+            log.error(`secrets: the Bitwarden secret named by ${spec.nameEnv} is empty; ${spec.id} disabled`);
+          } else if (!spec.valid(value)) {
+            set(spec.id, null, { ready: false, source: "bitwarden", reason: "invalid-shape" });
+            log.error(`secrets: Bitwarden value for ${spec.nameEnv} has the wrong shape; ${spec.id} disabled`);
+          } else {
+            set(spec.id, value, { ready: true, source: "bitwarden", reason: "ok" });
+            if (fallback) {
+              log.warn(`secrets: FALLBACK used for ${name} (from Bitwarden; add it to 1Password)`);
+            }
+          }
+        }
+      })(),
+      timeoutMs,
+    );
+  } catch (err) {
+    const why = err instanceof LookupError ? err.message : "sdk error";
+    for (const spec of wanted) {
+      if (!statuses.get(spec.id)?.ready) {
+        set(spec.id, null, { ready: false, source: "bitwarden", reason: "lookup-failed" });
+      }
+    }
+    // Only our own lookup messages are logged; SDK errors are not echoed.
+    log.error(`secrets: could not load from Bitwarden (${why})`);
+  }
+}
+
 export async function loadRuntimeSecrets(
   opts: {
     env?: Env;
     factory?: BwsClientFactory;
+    opFactory?: OnePasswordClientFactory;
+    readFile?: (path: string) => string | null;
     log?: LoadLogger;
     timeoutMs?: number;
   } = {},
@@ -247,8 +402,10 @@ export async function loadRuntimeSecrets(
     warn: (m) => console.warn(m),
     error: (m) => console.error(m),
   };
+  const timeoutMs = opts.timeoutMs ?? LOAD_TIMEOUT_MS;
   const localDev = (env["NODE_ENV"] ?? "").trim() !== "production";
-  const token = env["BWS_ACCESS_TOKEN"]?.trim() ?? "";
+  const bwsToken = env["BWS_ACCESS_TOKEN"]?.trim() ?? "";
+  const noFallback = bitwardenFallbackOff(env);
 
   for (const name of RETIRED_ENV) {
     if ((env[name] ?? "").trim() !== "") {
@@ -263,18 +420,24 @@ export async function loadRuntimeSecrets(
     for (const spec of SECRET_SPECS) {
       if ((env[spec.devEnv] ?? "").trim() !== "") {
         log.warn(
-          `secrets: ${spec.devEnv} is set in the host env and is ignored outside local dev; remove it (secrets come from Bitwarden Secrets Manager only)`,
+          `secrets: ${spec.devEnv} is set in the host env and is ignored outside local dev; remove it (secrets come from 1Password only)`,
         );
       }
     }
   }
-  if ((env["OP_SERVICE_ACCOUNT_TOKEN"] ?? "").trim() !== "") {
-    log.warn(
-      "secrets: OP_SERVICE_ACCOUNT_TOKEN is still set but 1Password is no longer read; remove it",
-    );
-  }
 
-  if (!token) {
+  let opConfig: OnePasswordConfig | null = null;
+  let opConfigProblem: string | null = null;
+  try {
+    opConfig = readOnePasswordConfig(env, opts.readFile ?? readFileOrNull);
+  } catch (err) {
+    opConfigProblem =
+      err instanceof OnePasswordLookupError ? err.message : "bad 1Password configuration";
+  }
+  const opConfigured = opConfig !== null || opConfigProblem !== null;
+  const bwsUsable = bwsToken !== "" && !(opConfigured && noFallback);
+
+  if (!opConfigured && !bwsToken) {
     for (const spec of SECRET_SPECS) {
       const devValue = env[spec.devEnv]?.trim() ?? "";
       if (localDev && devValue) {
@@ -285,40 +448,25 @@ export async function loadRuntimeSecrets(
           log.error(`secrets: ${spec.devEnv} has the wrong shape; ${spec.id} disabled`);
         }
       } else {
-        set(spec.id, null, { ready: false, source: "none", reason: "bws-token-missing" });
+        set(spec.id, null, { ready: false, source: "none", reason: "token-missing" });
       }
     }
     if (!localDev) {
-      log.error(
-        "secrets: BWS_ACCESS_TOKEN is not set; feedback intake is disabled",
-      );
+      log.error("secrets: OP_SERVICE_ACCOUNT_TOKEN is not set; feedback intake is disabled");
     }
     return snapshot();
   }
 
-  const organizationId = env["BWS_ORGANIZATION_ID"]?.trim() ?? "";
-  const projectId = env["BWS_PROJECT_ID"]?.trim() ?? "";
-  const apiUrl = bwsUrl(env["BWS_API_URL"], DEFAULT_BWS_API_URL);
-  const identityUrl = bwsUrl(env["BWS_IDENTITY_URL"], DEFAULT_BWS_IDENTITY_URL);
-  if (!UUID.test(organizationId) || !UUID.test(projectId) || !apiUrl || !identityUrl) {
-    for (const spec of SECRET_SPECS) {
-      set(spec.id, null, { ready: false, source: "bitwarden", reason: "bws-config-missing" });
-    }
-    log.error(
-      "secrets: BWS_ORGANIZATION_ID / BWS_PROJECT_ID (UUIDs) or BWS_API_URL / BWS_IDENTITY_URL (https) are missing or malformed; feedback intake is disabled",
-    );
-    return snapshot();
-  }
-
+  const primary: SecretSource = opConfigured ? "onepassword" : "bitwarden";
   const wanted = SECRET_SPECS.filter((spec) => {
     const name = env[spec.nameEnv]?.trim() ?? "";
     if (!name) {
-      set(spec.id, null, { ready: false, source: "bitwarden", reason: "key-name-missing" });
+      set(spec.id, null, { ready: false, source: primary, reason: "key-name-missing" });
       log.error(`secrets: ${spec.nameEnv} is not set; ${spec.id} disabled`);
       return false;
     }
     if (!SECRET_NAME.test(name)) {
-      set(spec.id, null, { ready: false, source: "bitwarden", reason: "key-name-invalid" });
+      set(spec.id, null, { ready: false, source: primary, reason: "key-name-invalid" });
       log.error(`secrets: ${spec.nameEnv} is not an UPPER_SNAKE key name; ${spec.id} disabled`);
       return false;
     }
@@ -326,46 +474,42 @@ export async function loadRuntimeSecrets(
   });
   if (wanted.length === 0) return snapshot();
 
-  try {
-    await withTimeout(
-      (async () => {
-        const client = await (opts.factory ?? defaultBwsClientFactory)(token, { apiUrl, identityUrl });
-        const names = wanted.map((spec) => env[spec.nameEnv]!.trim());
-        const identifiers = await client.listSecrets(organizationId);
-        const ids = identifiers.filter((s) => names.includes(s.key)).map((s) => s.id);
-        const secrets = ids.length ? await client.getSecrets(ids) : [];
-        for (const spec of wanted) {
-          const name = env[spec.nameEnv]!.trim();
-          const matches = secrets.filter((s) => s.key === name && s.projectId === projectId);
-          const value = matches.length === 1 ? (matches[0]!.value?.trim() ?? "") : "";
-          if (matches.length === 0) {
-            set(spec.id, null, { ready: false, source: "bitwarden", reason: "secret-not-found" });
-            log.error(`secrets: no secret named by ${spec.nameEnv} in the project; ${spec.id} disabled`);
-          } else if (matches.length > 1) {
-            set(spec.id, null, { ready: false, source: "bitwarden", reason: "secret-ambiguous" });
-            log.error(`secrets: more than one secret named by ${spec.nameEnv} in the project; ${spec.id} disabled`);
-          } else if (!value) {
-            set(spec.id, null, { ready: false, source: "bitwarden", reason: "secret-empty" });
-            log.error(`secrets: the secret named by ${spec.nameEnv} is empty; ${spec.id} disabled`);
-          } else if (!spec.valid(value)) {
-            set(spec.id, null, { ready: false, source: "bitwarden", reason: "invalid-shape" });
-            log.error(`secrets: Bitwarden value for ${spec.nameEnv} has the wrong shape; ${spec.id} disabled`);
-          } else {
-            set(spec.id, value, { ready: true, source: "bitwarden", reason: "ok" });
+  if (!opConfigured) {
+    log.warn("secrets: OP_SERVICE_ACCOUNT_TOKEN is not set; reading Bitwarden (legacy, being retired)");
+    await loadFromBitwarden(bwsToken, wanted, env, opts.factory ?? defaultBwsClientFactory, log, timeoutMs, false);
+  } else {
+    let unresolved: SecretSpec[] = [...wanted];
+    let readable = false;
+    if (opConfig) {
+      ({ unresolved, readable } = await loadFromOnePassword(
+        opConfig,
+        wanted,
+        env,
+        opts.opFactory ?? defaultOnePasswordClientFactory,
+        log,
+        timeoutMs,
+      ));
+    } else {
+      log.error(`secrets: 1Password unavailable (${opConfigProblem!.replace(/\.$/, "")})`);
+    }
+    if (unresolved.length > 0) {
+      if (bwsUsable) {
+        if (!readable) log.warn("secrets: FALLBACK used: reading Bitwarden (1Password unavailable)");
+        await loadFromBitwarden(bwsToken, unresolved, env, opts.factory ?? defaultBwsClientFactory, log, timeoutMs, true);
+      } else {
+        for (const spec of unresolved) {
+          set(spec.id, null, {
+            ready: false,
+            source: "onepassword",
+            reason: readable ? "secret-not-found" : "lookup-failed",
+          });
+          if (readable) {
+            log.error(`secrets: no 1Password item titled by ${spec.nameEnv}; ${spec.id} disabled`);
           }
         }
-      })(),
-      opts.timeoutMs ?? LOAD_TIMEOUT_MS,
-    );
-  } catch (err) {
-    const why = err instanceof LookupError ? err.message : "sdk error";
-    for (const spec of wanted) {
-      if (!statuses.get(spec.id)?.ready) {
-        set(spec.id, null, { ready: false, source: "bitwarden", reason: "lookup-failed" });
+        if (noFallback && bwsToken) log.info("secrets: COSMOGRAPH_BITWARDEN_FALLBACK is off; 1Password only");
       }
     }
-    // Only our own lookup messages are logged; SDK errors are not echoed.
-    log.error(`secrets: could not load from Bitwarden (${why})`);
   }
 
   const ready = SECRET_SPECS.filter((s) => statuses.get(s.id)?.ready).map((s) => s.id);

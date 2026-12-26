@@ -28,6 +28,7 @@ export type IntegrationStatusSource = typeof IntegrationStatusSource[keyof typeo
 
 
 export const IntegrationStatusSource = {
+  onepassword: 'onepassword',
   bitwarden: 'bitwarden',
   env: 'env',
   none: 'none',
