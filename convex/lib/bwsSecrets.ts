@@ -1,7 +1,4 @@
- out;
-}
-
-cons"use node";
+eSecrets("use node";
 
 import { ConvexError } from "convex/values";
 import {
@@ -18,13 +15,7 @@ import {
 } from "./onePassword";
 
 /**
- * Stripe secrets for the Node-runtime billing actions.ecret is empty");
-    out.set(name, value);
-  }
-  return
-
-
-
+ * Stripe secrets for the Node-runtime billing actions.
  *
  * BC35 (2026-12-26): 1Password is the secrets home. When
  * OP_SERVICE_ACCOUNT_TOKEN is set, the secret key and webhook signing secret
@@ -370,5 +361,5 @@ async function readFromBitwarden(
     );
     throw unavailable();
   }
-}ut =
-tU =
+}
+  cf
