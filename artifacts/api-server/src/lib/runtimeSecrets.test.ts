@@ -380,6 +380,30 @@ test("COSMOGRAPH_BITWARDEN_FALLBACK=off: 1Password only, fails closed when the i
   assert.deepEqual(secretStatus("exoIntakeSecret"), { ready: false, source: "onepassword", reason: "lookup-failed" });
 });
 
+test("1Password item with no usable value fails closed (secret-empty) and never falls back", async () => {
+  for (const fields of [
+    [{ id: "password", title: "password", fieldType: "Concealed", value: "   " }],
+    [{ id: "notes", title: "notes", fieldType: "Text", value: INTAKE }],
+  ]) {
+    resetRuntimeSecrets();
+    const { log, lines } = capture();
+    await loadRuntimeSecrets({
+      env: OP_HOSTED,
+      log,
+      opFactory: async () => ({
+        listVaults: async () => [{ id: "aaaaaaaaaaaaaaaaaaaaaaaaaa", title: "cosmograph-production" }],
+        listItems: async () => [{ id: "i0", title: HOSTED.BWS_EXO_INTAKE_SECRET_NAME }],
+        getItems: async () => [{ id: "i0", title: HOSTED.BWS_EXO_INTAKE_SECRET_NAME, fields }],
+      }),
+      factory: neverBws,
+    });
+    assert.deepEqual(secretStatus("exoIntakeSecret"), { ready: false, source: "onepassword", reason: "secret-empty" });
+    assert.equal(runtimeSecret("exoIntakeSecret"), null);
+    assert.ok(!lines.some((l) => l.includes("FALLBACK")));
+    assertNoTokensLogged(lines);
+  }
+});
+
 test("1Password ambiguous or wrong-shaped item fails closed and never falls back", async () => {
   resetRuntimeSecrets();
   await loadRuntimeSecrets({
