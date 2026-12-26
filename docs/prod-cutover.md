@@ -86,8 +86,9 @@ Render auto-deploys `main` to `cosmograph-production`. Check on the
 onrender.com URL:
 
 1. `/api/health` returns 200 with `environment: "production"`, the merged
-   commit, and `integrations.exoIntake.ready: true` with `source: "bitwarden"`
-   once its URL is set. A `reason` of `bws-token-missing`,
+   commit, and `integrations.exoIntake.ready: true` with `source: "onepassword"`
+   (`"bitwarden"` means the cutover fallback served it) once its URL is set.
+   A `reason` of `token-missing`,
    `bws-config-missing`, `key-name-missing`, `secret-not-found`,
    `secret-ambiguous` or `lookup-failed` names what to fix. Ask Cosmo's state
    is on the Convex deployment: `https://marvelous-grouse-975.convex.site/health`

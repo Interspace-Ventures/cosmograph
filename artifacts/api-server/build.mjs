@@ -32,6 +32,10 @@ async function buildAll() {
       // The Bitwarden Secrets Manager SDK loads its WASM from its own package
       // directory at runtime, so it must stay a real node_modules import.
       "@bitwarden/sdk-wasm",
+      // The 1Password SDK (@1password/sdk -> @1password/sdk-core) also loads
+      // its WASM core from its own package directory at runtime.
+      "@1password/sdk",
+      "@1password/sdk-core",
       "sharp",
       "better-sqlite3",
       "sqlite3",
