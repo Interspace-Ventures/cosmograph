@@ -6,26 +6,38 @@ import {
   type BillingConfig,
   type StripeMode,
 } from "./billingConfig";
+import {
+  OnePasswordLookupError,
+  fetchOnePasswordSecrets,
+  readOnePasswordConfig,
+  type OnePasswordClientFactory,
+  type OnePasswordConfig,
+} from "./onePassword";
 
 /**
- * Stripe secrets for the Node-runtime billing actions, read from Cosmograph's
- * Bitwarden Secrets Manager project with @bitwarden/sdk-wasm using the
- * read-only machine-account access token BWS_ACCESS_TOKEN (the only secret on
- * the deployment).
+ * Stripe secrets for the Node-runtime billing actions.
  *
- * Secrets are found by key name (e.g. COSMOGRAPH_PROD_STRIPE_SECRET_KEY)
- * within BWS_PROJECT_ID of BWS_ORGANIZATION_ID; the key names come from
- * config (see billingConfig.ts). A key that matches zero or more than one
- * secret in the project fails closed.
+ * BC35 (2026-12-26): 1Password is the secrets home. When
+ * OP_SERVICE_ACCOUNT_TOKEN is set, the secret key and webhook signing secret
+ * are read from 1Password (lib/onePassword.ts): the item titles are the same
+ * names the Bitwarden project used (BWS_STRIPE_SECRET_KEY_NAME /
+ * BWS_STRIPE_WEBHOOK_SECRET_NAME), in OP_VAULT or the one vault the token sees.
+ *
+ * Bitwarden Secrets Manager (@bitwarden/sdk-wasm, read-only machine token
+ * BWS_ACCESS_TOKEN, BWS_ORGANIZATION_ID + BWS_PROJECT_ID) is read ONLY when
+ * 1Password is not configured, or its read fails / an item is missing, and
+ * only if Bitwarden is fully configured. Secrets with the wrong shape or the
+ * wrong mode for STRIPE_MODE fail closed and never fall back.
  *
  * Values live in this module's memory for at most CACHE_TTL_MS and are never
  * written to the database, returned to a client, or logged. Only our own
- * lookup messages are logged, never SDK or server error text.
+ * lookup messages are logged (including which source served the secrets),
+ * never SDK or server error text.
  *
- * Why the WASM build and not @bitwarden/sdk-napi: Convex runs "use node"
- * actions on linux-arm64, and sdk-napi 1.0.0 ships no linux-arm64 binary.
- * convex.json marks @bitwarden/sdk-wasm as an external package because it
- * reads its .wasm file from its own package directory at runtime.
+ * Why the Bitwarden WASM build and not @bitwarden/sdk-napi: Convex runs
+ * "use node" actions on linux-arm64, and sdk-napi 1.0.0 ships no linux-arm64
+ * binary. convex.json marks both SDKs as external packages because they read
+ * their .wasm files from their own package directories at runtime.
  */
 
 export interface BwsSecretIdentifier {
@@ -180,30 +192,51 @@ export async function readProjectSecrets(
   return out;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Bitwarden is usable only with a token and real organization/project ids. */
+function bitwardenUsable(cfg: BillingConfig, token: string | null): boolean {
+  return !!token && UUID.test(cfg.bws.organizationId) && UUID.test(cfg.bws.projectId);
+}
+
 export async function loadStripeSecrets(
   cfg: BillingConfig,
   opts: {
     env?: Record<string, string | undefined>;
     factory?: BwsClientFactory;
+    opFactory?: OnePasswordClientFactory;
     now?: number;
   } = {},
 ): Promise<StripeSecrets> {
   const env = opts.env ?? process.env;
   if (forbiddenSecretEnv(env).length > 0) {
     console.error(
-      "billing: a Stripe secret is set as deployment env; refusing to run. Remove it (secrets come from Bitwarden Secrets Manager only).",
+      "billing: a Stripe secret is set as deployment env; refusing to run. Remove it (secrets come from 1Password only).",
     );
     throw unavailable();
   }
-  const token = env.BWS_ACCESS_TOKEN?.trim();
-  if (!token) {
-    console.error("billing: BWS_ACCESS_TOKEN is not set");
+
+  let op: OnePasswordConfig | null = null;
+  try {
+    op = readOnePasswordConfig(env, () => null);
+  } catch (err) {
+    console.error(
+      `billing: ${err instanceof OnePasswordLookupError ? err.message : "1Password settings are invalid"}`,
+    );
+  }
+  const bwsToken = env.BWS_ACCESS_TOKEN?.trim() || null;
+  const bwsOk = bitwardenUsable(cfg, bwsToken);
+  if (!op && !bwsOk) {
+    console.error("billing: no secrets source is configured (set OP_SERVICE_ACCOUNT_TOKEN)");
     throw unavailable();
   }
 
   const now = opts.now ?? Date.now();
   const { bws } = cfg;
   const key = [
+    op ? "op" : "",
+    op?.vault ?? "",
+    bwsOk ? "bws" : "",
     bws.organizationId,
     bws.projectId,
     bws.secretKeyName,
@@ -216,7 +249,13 @@ export async function loadStripeSecrets(
   }
 
   if (inflight && inflight.key === key) return await inflight.promise;
-  const promise = readStripeSecrets(cfg, token, opts.factory);
+  const promise = readStripeSecrets(
+    cfg,
+    op,
+    bwsOk ? bwsToken : null,
+    opts.factory,
+    opts.opFactory,
+  );
   inflight = { key, promise };
   try {
     const secrets = await promise;
@@ -227,13 +266,79 @@ export async function loadStripeSecrets(
   }
 }
 
+function checkShape(secrets: StripeSecrets, mode: StripeMode, source: string): void {
+  if (
+    !keyMatchesMode(secrets.secretKey, mode) ||
+    !/^whsec_[A-Za-z0-9]{10,}$/.test(secrets.webhookSecret)
+  ) {
+    console.error(
+      `billing: ${source} Stripe secrets have the wrong shape or the wrong mode for STRIPE_MODE`,
+    );
+    throw unavailable();
+  }
+}
+
 async function readStripeSecrets(
+  cfg: BillingConfig,
+  op: OnePasswordConfig | null,
+  bwsToken: string | null,
+  factory: BwsClientFactory | undefined,
+  opFactory: OnePasswordClientFactory | undefined,
+): Promise<StripeSecrets> {
+  if (op) {
+    let fromOp: StripeSecrets | null = null;
+    try {
+      fromOp = await readFromOnePassword(cfg, op, opFactory);
+    } catch (err) {
+      console.error(
+        `billing: could not load Stripe secrets from 1Password (${
+          err instanceof OnePasswordLookupError || err instanceof LookupError
+            ? err.message
+            : "sdk error"
+        })`,
+      );
+    }
+    if (fromOp) {
+      // Wrong shape or mode fails closed here; it never falls back.
+      checkShape(fromOp, cfg.stripeMode, "1Password");
+      console.log("billing: Stripe secrets loaded from 1Password");
+      return fromOp;
+    }
+    if (!bwsToken) throw unavailable();
+    console.warn("billing: falling back to Bitwarden for Stripe secrets");
+  }
+  if (!bwsToken) throw unavailable();
+  const fromBws = await readFromBitwarden(cfg, bwsToken, factory);
+  checkShape(fromBws, cfg.stripeMode, "Bitwarden");
+  console.log("billing: Stripe secrets loaded from Bitwarden");
+  return fromBws;
+}
+
+async function readFromOnePassword(
+  cfg: BillingConfig,
+  op: OnePasswordConfig,
+  opFactory: OnePasswordClientFactory | undefined,
+): Promise<StripeSecrets> {
+  const { secretKeyName, webhookSecretName } = cfg.bws;
+  const { values, ambiguous, unusable } = await fetchOnePasswordSecrets(
+    op,
+    [secretKeyName, webhookSecretName],
+    opFactory,
+  );
+  if (ambiguous.length > 0) throw new LookupError("secret key is ambiguous");
+  if (unusable.length > 0) throw new LookupError("secret is empty");
+  const secretKey = values.get(secretKeyName);
+  const webhookSecret = values.get(webhookSecretName);
+  if (!secretKey || !webhookSecret) throw new LookupError("secret not found");
+  return { secretKey, webhookSecret };
+}
+
+async function readFromBitwarden(
   cfg: BillingConfig,
   token: string,
   factory: BwsClientFactory | undefined,
 ): Promise<StripeSecrets> {
   const { bws } = cfg;
-  let secrets: StripeSecrets;
   try {
     const client = await (factory ?? defaultBwsClientFactory)(token, {
       apiUrl: bws.apiUrl,
@@ -243,7 +348,7 @@ async function readStripeSecrets(
       bws.secretKeyName,
       bws.webhookSecretName,
     ]);
-    secrets = {
+    return {
       secretKey: values.get(bws.secretKeyName)!,
       webhookSecret: values.get(bws.webhookSecretName)!,
     };
@@ -256,15 +361,4 @@ async function readStripeSecrets(
     );
     throw unavailable();
   }
-
-  if (
-    !keyMatchesMode(secrets.secretKey, cfg.stripeMode) ||
-    !/^whsec_[A-Za-z0-9]{10,}$/.test(secrets.webhookSecret)
-  ) {
-    console.error(
-      "billing: Bitwarden Stripe secrets have the wrong shape or the wrong mode for STRIPE_MODE",
-    );
-    throw unavailable();
-  }
-  return secrets;
 }
