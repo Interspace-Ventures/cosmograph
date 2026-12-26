@@ -401,7 +401,7 @@ components:
           type: boolean
         source:
           type: string
-          enum: [bitwarden, env, none]
+          enum: [onepassword, bitwarden, env, none]
         reason:
           type: string
           description: ok when ready, otherwise the reason the feature is disabled.
