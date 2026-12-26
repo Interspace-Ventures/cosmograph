@@ -1,6 +1,10 @@
 {
   "functions": "convex/",
   "node": {
-    "externalPackages": ["@bitwarden/sdk-wasm"]
+    "externalPackages": ["@bitwarden/sdk-wasm", "@1password/sdk"]
   }
 }
+
+
+
+
