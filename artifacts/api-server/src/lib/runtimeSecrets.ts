@@ -510,20 +510,19 @@ export async function loadRuntimeSecrets(
       }
     }
     let unresolved: SecretSpec[] = [...opWanted];
-    let readable = opWanted.length === 0;
-    if (opWanted.length > 0) {
-      if (opConfig) {
-        ({ unresolved, readable } = await loadFromOnePassword(
-          opConfig,
-          opWanted,
-          env,
-          opts.opFactory ?? defaultOnePasswordClientFactory,
-          log,
-          timeoutMs,
-        ));
-      } else {
-        log.error(`secrets: 1Password unavailable (${opConfigProblem!.replace(/\.$/, "")})`);
-      }
+    // A bad 1Password configuration is named even when no item name is set.
+    let readable = opConfig !== null;
+    if (!opConfig) {
+      log.error(`secrets: 1Password unavailable (${opConfigProblem!.replace(/\.$/, "")})`);
+    } else if (opWanted.length > 0) {
+      ({ unresolved, readable } = await loadFromOnePassword(
+        opConfig,
+        opWanted,
+        env,
+        opts.opFactory ?? defaultOnePasswordClientFactory,
+        log,
+        timeoutMs,
+      ));
     }
     if (unresolved.length > 0 && !bwsUsable) {
       for (const spec of unresolved) {
