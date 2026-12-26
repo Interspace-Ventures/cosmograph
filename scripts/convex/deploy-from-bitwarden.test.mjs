@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { fetchProjectSecrets, readBitwardenConfig } from "./bitwarden.mjs";
 import { convexEnvFromBitwarden, planEnvChanges } from "./convex-env.mjs";
 import { deployArgs, guardDeploy, main, scrub } from "./deploy-from-bitwarden.mjs";
-import { OnePasswordError, itemSecretValue } from "./onepassword.mjs";
+import { OnePasswordError, fetchOnePasswordSecrets, itemSecretValue } from "./onepassword.mjs";
 import { reconcileNames } from "./secrets.mjs";
 
 const ORG = "26d8cde4-6650-4416-b799-b4f90104b84c";
@@ -198,9 +198,10 @@ function opHarness(opItems, bwsItems, opts = {}) {
   h.deps.fetchOnePassword = async (config, names) => {
     h.calls.op += 1;
     assert.equal(config.token, OP_TOKEN);
-    assert.equal(names, null);
+    assert.equal(typeof names, "function");
+    assert.ok(names("CONVEX_DEPLOY_KEY") && names("CONVEX_ENV_X") && !names("UNRELATED"));
     if (opts.opFails) throw new OnePasswordError("Cosmograph secrets: 1Password refused the service account token (Error: the token was refused).");
-    return { values: new Map(Object.entries(opItems)), ambiguous: opts.opAmbiguous ?? [], vaultId: "v" };
+    return { values: new Map(Object.entries(opItems)), ambiguous: opts.opAmbiguous ?? [], unusable: opts.opUnusable ?? [], vaultId: "v" };
   };
   return h;
 }
@@ -272,4 +273,44 @@ test("reconcileNames and itemSecretValue", () => {
   assert.deepEqual(r, { same: ["A"], differ: ["B"], onlyBws: ["C"], onlyOp: ["D"] });
   assert.equal(itemSecretValue({ fields: [{ id: "password", title: "password", fieldType: "Concealed", value: " v " }] }), "v");
   assert.equal(itemSecretValue({ fields: [{ id: "x", title: "x", fieldType: "Text", value: "v" }] }), null);
+});
+
+test("fallback off with only Bitwarden configured: legacy Bitwarden read still deploys (server rule)", async () => {
+  const { deps, calls } = harness({ CONVEX_DEPLOY_KEY: STAGING_KEY });
+  assert.equal(await main(["--pre-deploy"], stagingEnv({ COSMOGRAPH_BITWARDEN_FALLBACK: "off" }), deps), 0);
+  assert.equal(calls.fetched, 1);
+  assert.equal(calls.deploy[0].key, STAGING_KEY);
+  assert.match([...calls.log, ...calls.error].join("\n"), /OP_SERVICE_ACCOUNT_TOKEN is not set; reading Bitwarden \(legacy/);
+});
+
+test("a 1Password item with no usable value never falls back: deploy key stops, env names are skipped", async () => {
+  const key = opHarness({}, { CONVEX_DEPLOY_KEY: STAGING_KEY }, { opUnusable: ["CONVEX_DEPLOY_KEY"] });
+  assert.equal(await main(["--pre-deploy"], opEnv(), key.deps), 1);
+  assert.equal(key.calls.deploy.length, 0);
+  assert.match(allLines(key.calls), /CONVEX_DEPLOY_KEY has no usable value/);
+  assert.doesNotMatch(allLines(key.calls), /FALLBACK used for CONVEX_DEPLOY_KEY/);
+
+  const env = opHarness({ CONVEX_DEPLOY_KEY: STAGING_KEY }, { CONVEX_ENV_ASK_PER_MINUTE: "12" }, { opUnusable: ["CONVEX_ENV_ASK_PER_MINUTE"] });
+  assert.equal(await main(["--pre-deploy"], opEnv(), env.deps), 0);
+  assert.deepEqual([...env.calls.sync[0].values], []);
+  assert.doesNotMatch(allLines(env.calls), /FALLBACK used for CONVEX_ENV_ASK_PER_MINUTE/);
+});
+
+test("fetchOnePasswordSecrets fetches only wanted titles and reports unusable items", async () => {
+  const gets = [];
+  const client = async () => ({
+    listVaults: async () => [{ id: "v", title: "cosmograph-staging" }],
+    listItems: async () => [{ id: "a", title: "CONVEX_DEPLOY_KEY" }, { id: "b", title: "UNRELATED" }, { id: "c", title: "CONVEX_ENV_EMPTY" }],
+    getItems: async (_v, ids) => {
+      gets.push(...ids);
+      return [
+        { id: "a", title: "CONVEX_DEPLOY_KEY", fields: [{ id: "password", title: "password", fieldType: "Concealed", value: STAGING_KEY }] },
+        { id: "c", title: "CONVEX_ENV_EMPTY", fields: [{ id: "password", title: "password", fieldType: "Concealed", value: " " }] },
+      ].filter((i) => ids.includes(i.id));
+    },
+  });
+  const got = await fetchOnePasswordSecrets({ token: OP_TOKEN, vault: null }, (n) => n === "CONVEX_DEPLOY_KEY" || n.startsWith("CONVEX_ENV_"), { createClient: client });
+  assert.deepEqual(gets.sort(), ["a", "c"]);
+  assert.deepEqual([...got.values.keys()], ["CONVEX_DEPLOY_KEY"]);
+  assert.deepEqual(got.unusable, ["CONVEX_ENV_EMPTY"]);
 });

@@ -23,7 +23,8 @@
  * (UUIDs), BWS_API_URL / BWS_IDENTITY_URL (optional; default US cloud).
  *
  * A name that matches no secret, or more than one, leaves its feature disabled.
- * A name held by more than one 1Password item is ambiguous and never falls back.
+ * A name held by more than one 1Password item, or by one item with no usable
+ * value, fails closed and never falls back.
  *
  * Ask Cosmo no longer needs a key here: it runs as a Convex HTTP action on the
  * Convex AI Gateway (convex/lib/aiGateway.ts), where Convex holds the provider
@@ -282,7 +283,7 @@ async function loadFromOnePassword(
   timeoutMs: number,
 ): Promise<{ unresolved: SecretSpec[]; readable: boolean }> {
   const names = wanted.map((spec) => env[spec.nameEnv]!.trim());
-  let got: { values: Map<string, string>; ambiguous: string[] };
+  let got: { values: Map<string, string>; ambiguous: string[]; unusable: string[] };
   try {
     got = await withTimeout(fetchOnePasswordSecrets(config, names, factory), timeoutMs);
   } catch (err) {
@@ -300,6 +301,11 @@ async function loadFromOnePassword(
     if (got.ambiguous.includes(name)) {
       set(spec.id, null, { ready: false, source: "onepassword", reason: "secret-ambiguous" });
       log.error(`secrets: more than one 1Password item is titled by ${spec.nameEnv}; ${spec.id} disabled`);
+      continue;
+    }
+    if (got.unusable.includes(name)) {
+      set(spec.id, null, { ready: false, source: "onepassword", reason: "secret-empty" });
+      log.error(`secrets: the 1Password item titled by ${spec.nameEnv} has no usable value; ${spec.id} disabled`);
       continue;
     }
     const value = got.values.get(name);

@@ -131,14 +131,16 @@ export function itemSecretValue(item: OpItem): string | null {
 
 /**
  * Fetch the named items. `values` maps name to value; names held by more than
- * one active item are left out and listed in `ambiguous`; names with no item
- * are simply absent. Throws OnePasswordLookupError when 1Password can't be read.
+ * one active item are left out and listed in `ambiguous`; names whose one item
+ * holds no usable value (blank, or no password / credential / lone concealed
+ * field) are listed in `unusable`; names with no item are simply absent.
+ * Throws OnePasswordLookupError when 1Password can't be read.
  */
 export async function fetchOnePasswordSecrets(
   config: OnePasswordConfig,
   names: readonly string[],
   factory: OnePasswordClientFactory = defaultOnePasswordClientFactory,
-): Promise<{ values: Map<string, string>; ambiguous: string[] }> {
+): Promise<{ values: Map<string, string>; ambiguous: string[]; unusable: string[] }> {
   try {
     const client = await factory(config.token);
     const vaults = await client.listVaults();
@@ -167,12 +169,14 @@ export async function fetchOnePasswordSecrets(
     }
     const items = ids.length ? await client.getItems(vault!.id, ids) : [];
     const values = new Map<string, string>();
+    const unusable: string[] = [];
     for (const item of items) {
       if (!wanted.has(item.title) || ambiguous.includes(item.title)) continue;
       const value = itemSecretValue(item);
       if (value) values.set(item.title, value);
+      else if (!unusable.includes(item.title)) unusable.push(item.title);
     }
-    return { values, ambiguous };
+    return { values, ambiguous, unusable };
   } catch (error) {
     if (error instanceof OnePasswordLookupError) throw error;
     throw new OnePasswordLookupError(`could not load from 1Password (${sdkReason(error)})`);

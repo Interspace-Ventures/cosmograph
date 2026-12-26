@@ -252,6 +252,10 @@ export async function main(argv = process.argv.slice(2), env = process.env, deps
       error(`${TAG} more than one secret is named ${keyName}; stopping.`);
       return 1;
     }
+    if ((fetched.unusable ?? []).includes(keyName)) {
+      error(`${TAG} the 1Password item ${keyName} has no usable value; stopping.`);
+      return 1;
+    }
     for (const name of fetched.ambiguous) log(`${TAG} env: more than one secret is named ${name}; skipping it.`);
     values = fetched.values;
     keySource = fetched.sources.get(keyName) ?? fetched.source;

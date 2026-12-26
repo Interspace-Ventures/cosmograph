@@ -79,9 +79,9 @@ const SDK_REASONS = /** @type {const} */ ([
  * log (BC8 staging: "refused" alone did not say whether the token, the network or the SDK failed).
  * Only an allowlisted label and the error's class name (letters only) are returned; the SDK's
  * message text never is, so nothing from a secret or token can reach a log (Trust review 2026-12-17).
- * @param {unknown} error @param {string} _token kept for callers; never read into the result
+ * @param {unknown} error
  */
-export function sdkReason(error, _token) {
+export function sdkReason(error) {
   const message = error instanceof Error ? error.message : String(error ?? '')
   const rawName = error instanceof Error ? error.name : ''
   const name = /^[A-Za-z]{1,40}$/.test(rawName) ? rawName : 'Error'
@@ -108,7 +108,7 @@ export async function defaultOnePasswordClient(config) {
     })
   } catch (error) {
     throw new OnePasswordError(
-      `Cosmograph secrets: 1Password refused the service account token (${sdkReason(error, config.token)}).`,
+      `Cosmograph secrets: 1Password refused the service account token (${sdkReason(error)}).`,
     )
   }
   return {
@@ -176,14 +176,16 @@ function withTimeout(promise, ms) {
 }
 
 /**
- * Fetch secrets by item title. With `names` null, every active item in the vault is returned.
+ * Fetch secrets by item title. `names` is a list of titles, a predicate on the title, or null for
+ * every active item in the vault. Only matching items are fetched.
  *
- * Resolves to `{ values, ambiguous, vaultId }`: `values` maps secret name to value; names that match
- * more than one active item are left out and listed in `ambiguous`; names that match none are simply
- * absent. Throws OnePasswordError (our message only) when 1Password cannot be read.
+ * Resolves to `{ values, ambiguous, unusable, vaultId }`: `values` maps secret name to value; names
+ * that match more than one active item are left out and listed in `ambiguous`; names whose one item
+ * holds no usable value are listed in `unusable`; names that match none are simply absent. Throws
+ * OnePasswordError (our message only) when 1Password cannot be read.
  *
  * @param {NonNullable<ReturnType<typeof readOnePasswordConfig>>} config
- * @param {readonly string[] | null} names
+ * @param {readonly string[] | ((title: string) => boolean) | null} names
  * @param {{ createClient?: typeof defaultOnePasswordClient, timeoutMs?: number }} [options]
  */
 export async function fetchOnePasswordSecrets(config, names, options = {}) {
@@ -216,8 +218,11 @@ export async function fetchOnePasswordSecrets(config, names, options = {}) {
         )
       vault = vaults[0]
     }
-    const wanted = names ? new Set(names) : null
-    const overviews = (await client.listItems(vault.id)).filter((i) => !wanted || wanted.has(i.title))
+    const titles = Array.isArray(names) ? new Set(names) : null
+    /** @type {(title: string) => boolean} */
+    const want =
+      typeof names === 'function' ? names : titles ? (title) => titles.has(title) : () => true
+    const overviews = (await client.listItems(vault.id)).filter((i) => want(i.title))
     /** @type {Map<string, string[]>} */
     const idsByTitle = new Map()
     for (const o of overviews) idsByTitle.set(o.title, [...(idsByTitle.get(o.title) ?? []), o.id])
@@ -232,20 +237,23 @@ export async function fetchOnePasswordSecrets(config, names, options = {}) {
     const items = ids.length ? await client.getItems(vault.id, ids) : []
     /** @type {Map<string, string>} */
     const values = new Map()
+    /** @type {string[]} */
+    const unusable = []
     for (const item of items) {
-      if (wanted && !wanted.has(item.title)) continue
+      if (!want(item.title)) continue
       if (ambiguous.includes(item.title)) continue
       const value = itemSecretValue(item)
       if (value) values.set(item.title, value)
+      else if (!unusable.includes(item.title)) unusable.push(item.title)
     }
-    return { values, ambiguous, vaultId: vault.id }
+    return { values, ambiguous, unusable, vaultId: vault.id }
   }
   try {
     return await withTimeout(work(), options.timeoutMs ?? OP_TIMEOUT_MS)
   } catch (error) {
     if (error instanceof OnePasswordError) throw error
     throw new OnePasswordError(
-      `Cosmograph secrets: could not load from 1Password (${sdkReason(error, config.token)}).`,
+      `Cosmograph secrets: could not load from 1Password (${sdkReason(error)}).`,
     )
   }
 }
