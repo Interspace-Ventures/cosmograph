@@ -95,6 +95,11 @@ services:
       # dashboard. Read first by the server.
       - key: OP_SERVICE_ACCOUNT_TOKEN
         sync: false
+      # Title of the 1Password item holding the EXO intake secret (a name, not
+      # a secret). Set in the dashboard (or by Exo Secret Sync) once the item
+      # exists in the Cosmograph Staging vault.
+      - key: OP_EXO_INTAKE_SECRET_ITEM
+        sync: false
       # Convex pre-deploy (scripts/convex/deploy-from-bitwarden.mjs). The token
       # is the only secret: a read-only Bitwarden machine account
       # (cosmograph-staging) that can see only the "Cosmograph Staging" project,
@@ -173,6 +178,11 @@ services:
       # dashboard. Read first by the server.
       - key: OP_SERVICE_ACCOUNT_TOKEN
         sync: false
+      # Title of the 1Password item holding the EXO intake secret (a name, not
+      # a secret). BWS_EXO_INTAKE_SECRET_NAME below is read only by the
+      # Bitwarden fallback.
+      - key: OP_EXO_INTAKE_SECRET_ITEM
+        value: COSMOGRAPH_PROD_EXO_INTAKE_SECRET
       # Bitwarden Secrets Manager: the access token is the only secret. The
       # organization and project ids are not secret but are only known once
       # the project exists, so they are set in the dashboard too.
