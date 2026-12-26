@@ -54,7 +54,9 @@ On `cosmograph-production` set the `sync: false` values:
 
 - `BWS_ACCESS_TOKEN`: the Render machine account's read-only access token
 - `BWS_ORGANIZATION_ID` and `BWS_PROJECT_ID`: the UUIDs noted above
-  (`BWS_EXO_INTAKE_SECRET_NAME` comes from `render.yaml`)
+  (`BWS_EXO_INTAKE_SECRET_NAME`, the Bitwarden fallback's key name, and
+  `OP_EXO_INTAKE_SECRET_ITEM`, the 1Password item title the server reads
+  first, come from `render.yaml`)
 - `VITE_EXO_ID_CLIENT_ID`: the production client id from EXO (build-time;
   redeploy after setting it)
 

@@ -5,10 +5,9 @@
  * secrets home). The secret on a hosted deployment (Render) is a read-only
  * 1Password service account token, OP_SERVICE_ACCOUNT_TOKEN, that sees only
  * that service's Cosmograph vault (./onePassword.ts). Each secret is the item
- * whose TITLE is its key name; the name comes from non-secret config:
+ * whose TITLE is named by non-secret config:
  *
- *   BWS_EXO_INTAKE_SECRET_NAME     secret key name, e.g. COSMOGRAPH_PROD_EXO_INTAKE_SECRET
- *                                  (the same names the Bitwarden project used)
+ *   OP_EXO_INTAKE_SECRET_ITEM      1Password item title, e.g. COSMOGRAPH_PROD_EXO_INTAKE_SECRET
  *   OP_SERVICE_ACCOUNT_TOKEN       read-only service account token (ops_...)
  *   OP_SERVICE_ACCOUNT_TOKEN_FILE  optional: path to a Render Secret File holding it
  *   OP_VAULT                       optional vault title or id; unset = the one vault the token sees
@@ -20,7 +19,11 @@
  *   - COSMOGRAPH_BITWARDEN_FALLBACK=off ends the fallback;
  *   - with no 1Password token, Bitwarden is read as before (legacy, logged).
  * Bitwarden config: BWS_ACCESS_TOKEN, BWS_ORGANIZATION_ID, BWS_PROJECT_ID
- * (UUIDs), BWS_API_URL / BWS_IDENTITY_URL (optional; default US cloud).
+ * (UUIDs), BWS_API_URL / BWS_IDENTITY_URL (optional; default US cloud), and
+ * BWS_EXO_INTAKE_SECRET_NAME, the Bitwarden key name, read ONLY by the
+ * Bitwarden path (legacy or fallback), never for the 1Password lookup. With a
+ * 1Password token set and OP_EXO_INTAKE_SECRET_ITEM unset, the secret is
+ * disabled (key-name-missing) unless the Bitwarden fallback can serve it.
  *
  * A name that matches no secret, or more than one, leaves its feature disabled.
  * A name held by more than one 1Password item, or by one item with no usable
@@ -65,7 +68,9 @@ export type SecretStatus = {
 
 type SecretSpec = {
   id: SecretId;
-  /** Non-secret env naming the Bitwarden secret's key. */
+  /** Non-secret env naming the 1Password item's title (BC35). */
+  opItemEnv: string;
+  /** Non-secret env naming the Bitwarden secret's key (legacy / fallback path only). */
   nameEnv: string;
   /** Local-dev-only env fallback. */
   devEnv: string;
@@ -75,6 +80,7 @@ type SecretSpec = {
 export const SECRET_SPECS: readonly SecretSpec[] = [
   {
     id: "exoIntakeSecret",
+    opItemEnv: "OP_EXO_INTAKE_SECRET_ITEM",
     nameEnv: "BWS_EXO_INTAKE_SECRET_NAME",
     devEnv: "EXO_INTAKE_SECRET",
     // Same floor exoIntake.ts has always enforced for the HMAC key.
@@ -282,7 +288,7 @@ async function loadFromOnePassword(
   log: LoadLogger,
   timeoutMs: number,
 ): Promise<{ unresolved: SecretSpec[]; readable: boolean }> {
-  const names = wanted.map((spec) => env[spec.nameEnv]!.trim());
+  const names = wanted.map((spec) => env[spec.opItemEnv]!.trim());
   let got: { values: Map<string, string>; ambiguous: string[]; unusable: string[] };
   try {
     got = await withTimeout(fetchOnePasswordSecrets(config, names, factory), timeoutMs);
@@ -297,15 +303,15 @@ async function loadFromOnePassword(
   }
   const unresolved: SecretSpec[] = [];
   for (const spec of wanted) {
-    const name = env[spec.nameEnv]!.trim();
+    const name = env[spec.opItemEnv]!.trim();
     if (got.ambiguous.includes(name)) {
       set(spec.id, null, { ready: false, source: "onepassword", reason: "secret-ambiguous" });
-      log.error(`secrets: more than one 1Password item is titled by ${spec.nameEnv}; ${spec.id} disabled`);
+      log.error(`secrets: more than one 1Password item is titled by ${spec.opItemEnv}; ${spec.id} disabled`);
       continue;
     }
     if (got.unusable.includes(name)) {
       set(spec.id, null, { ready: false, source: "onepassword", reason: "secret-empty" });
-      log.error(`secrets: the 1Password item titled by ${spec.nameEnv} has no usable value; ${spec.id} disabled`);
+      log.error(`secrets: the 1Password item titled by ${spec.opItemEnv} has no usable value; ${spec.id} disabled`);
       continue;
     }
     const value = got.values.get(name);
@@ -313,7 +319,7 @@ async function loadFromOnePassword(
       unresolved.push(spec);
     } else if (!spec.valid(value)) {
       set(spec.id, null, { ready: false, source: "onepassword", reason: "invalid-shape" });
-      log.error(`secrets: 1Password value for ${spec.nameEnv} has the wrong shape; ${spec.id} disabled`);
+      log.error(`secrets: 1Password value for ${spec.opItemEnv} has the wrong shape; ${spec.id} disabled`);
     } else {
       set(spec.id, value, { ready: true, source: "onepassword", reason: "ok" });
     }
@@ -462,58 +468,89 @@ export async function loadRuntimeSecrets(
     return snapshot();
   }
 
-  const primary: SecretSource = opConfigured ? "onepassword" : "bitwarden";
-  const wanted = SECRET_SPECS.filter((spec) => {
-    const name = env[spec.nameEnv]?.trim() ?? "";
+  /**
+   * Validates the name a spec needs from `key`; sets key-name-missing / key-name-invalid
+   * (with `source`) and returns false when it is unusable.
+   */
+  const nameOk = (spec: SecretSpec, key: string, source: SecretSource): boolean => {
+    const name = env[key]?.trim() ?? "";
     if (!name) {
-      set(spec.id, null, { ready: false, source: primary, reason: "key-name-missing" });
-      log.error(`secrets: ${spec.nameEnv} is not set; ${spec.id} disabled`);
+      set(spec.id, null, { ready: false, source, reason: "key-name-missing" });
+      log.error(`secrets: ${key} is not set; ${spec.id} disabled`);
       return false;
     }
     if (!SECRET_NAME.test(name)) {
-      set(spec.id, null, { ready: false, source: primary, reason: "key-name-invalid" });
-      log.error(`secrets: ${spec.nameEnv} is not an UPPER_SNAKE key name; ${spec.id} disabled`);
+      set(spec.id, null, { ready: false, source, reason: "key-name-invalid" });
+      log.error(`secrets: ${key} is not an UPPER_SNAKE key name; ${spec.id} disabled`);
       return false;
     }
     return true;
-  });
-  if (wanted.length === 0) return snapshot();
+  };
+  const bwsFactory = opts.factory ?? defaultBwsClientFactory;
 
   if (!opConfigured) {
-    log.warn("secrets: OP_SERVICE_ACCOUNT_TOKEN is not set; reading Bitwarden (legacy, being retired)");
-    await loadFromBitwarden(bwsToken, wanted, env, opts.factory ?? defaultBwsClientFactory, log, timeoutMs, false);
-  } else {
-    let unresolved: SecretSpec[] = [...wanted];
-    let readable = false;
-    if (opConfig) {
-      ({ unresolved, readable } = await loadFromOnePassword(
-        opConfig,
-        wanted,
-        env,
-        opts.opFactory ?? defaultOnePasswordClientFactory,
-        log,
-        timeoutMs,
-      ));
-    } else {
-      log.error(`secrets: 1Password unavailable (${opConfigProblem!.replace(/\.$/, "")})`);
+    // Legacy: no 1Password token, Bitwarden only, by its own key name.
+    const wanted = SECRET_SPECS.filter((spec) => nameOk(spec, spec.nameEnv, "bitwarden"));
+    if (wanted.length > 0) {
+      log.warn("secrets: OP_SERVICE_ACCOUNT_TOKEN is not set; reading Bitwarden (legacy, being retired)");
+      await loadFromBitwarden(bwsToken, wanted, env, bwsFactory, log, timeoutMs, false);
     }
-    if (unresolved.length > 0) {
-      if (bwsUsable) {
-        if (!readable) log.warn("secrets: FALLBACK used: reading Bitwarden (1Password unavailable)");
-        await loadFromBitwarden(bwsToken, unresolved, env, opts.factory ?? defaultBwsClientFactory, log, timeoutMs, true);
-      } else {
-        for (const spec of unresolved) {
-          set(spec.id, null, {
-            ready: false,
-            source: "onepassword",
-            reason: readable ? "secret-not-found" : "lookup-failed",
-          });
-          if (readable) {
-            log.error(`secrets: no 1Password item titled by ${spec.nameEnv}; ${spec.id} disabled`);
-          }
-        }
-        if (noFallback && bwsToken) log.info("secrets: COSMOGRAPH_BITWARDEN_FALLBACK is off; 1Password only");
+  } else {
+    // 1Password first, by OP_*_ITEM. The Bitwarden key name is read only by the fallback below.
+    const opWanted: SecretSpec[] = [];
+    const noItemName: SecretSpec[] = [];
+    for (const spec of SECRET_SPECS) {
+      const item = env[spec.opItemEnv]?.trim() ?? "";
+      if (!item && bwsUsable) {
+        noItemName.push(spec);
+        log.warn(`secrets: ${spec.opItemEnv} is not set; ${spec.id} can only come from the Bitwarden fallback`);
+      } else if (nameOk(spec, spec.opItemEnv, "onepassword")) {
+        opWanted.push(spec);
       }
+    }
+    let unresolved: SecretSpec[] = [...opWanted];
+    let readable = opWanted.length === 0;
+    if (opWanted.length > 0) {
+      if (opConfig) {
+        ({ unresolved, readable } = await loadFromOnePassword(
+          opConfig,
+          opWanted,
+          env,
+          opts.opFactory ?? defaultOnePasswordClientFactory,
+          log,
+          timeoutMs,
+        ));
+      } else {
+        log.error(`secrets: 1Password unavailable (${opConfigProblem!.replace(/\.$/, "")})`);
+      }
+    }
+    if (unresolved.length > 0 && !bwsUsable) {
+      for (const spec of unresolved) {
+        set(spec.id, null, {
+          ready: false,
+          source: "onepassword",
+          reason: readable ? "secret-not-found" : "lookup-failed",
+        });
+        if (readable) {
+          log.error(`secrets: no 1Password item titled by ${spec.opItemEnv}; ${spec.id} disabled`);
+        }
+      }
+      if (noFallback && bwsToken) log.info("secrets: COSMOGRAPH_BITWARDEN_FALLBACK is off; 1Password only");
+    }
+    const fallback = bwsUsable
+      ? [
+          // No item name and no Bitwarden key name either: report the 1Password name as missing.
+          ...noItemName.filter((spec) =>
+            (env[spec.nameEnv]?.trim() ?? "") === ""
+              ? nameOk(spec, spec.opItemEnv, "onepassword")
+              : nameOk(spec, spec.nameEnv, "bitwarden"),
+          ),
+          ...unresolved.filter((spec) => nameOk(spec, spec.nameEnv, "bitwarden")),
+        ]
+      : [];
+    if (fallback.length > 0) {
+      if (!readable) log.warn("secrets: FALLBACK used: reading Bitwarden (1Password unavailable)");
+      await loadFromBitwarden(bwsToken, fallback, env, bwsFactory, log, timeoutMs, true);
     }
   }
 
