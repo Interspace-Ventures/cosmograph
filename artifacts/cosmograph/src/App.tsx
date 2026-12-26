@@ -20,7 +20,7 @@ import { Paywall } from "@/components/Paywall";
 import { ScreenshotGate } from "@/components/ScreenshotGate";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { WebGLFallback } from "@/components/WebGLFallback";
-import { isWebGLAvailable } from "@/lib/webgl";
+import { webglSupported } from "@/lib/webgl";
 import { featureEnabled } from "@/config/features";
 import { ExoConvexProvider, ExoSessionProvider, useExoSession } from "@/lib/exoSession";
 import { ExoAuthCallback, ExoSignInPanel } from "@/components/ExoAuth";
@@ -34,6 +34,9 @@ function GalaxyView() {
   const { datasetVersion, introFinished, canExplore, selectedObject } =
     useAppState();
   const isMobile = useIsMobile();
+  // The 3D scene crashed at runtime: the error card takes the galaxy's slot, so
+  // the HUD behaves as galaxyless (no title intro drawn over the card).
+  const [sceneCrashed, setSceneCrashed] = useState(false);
   // When a detail panel is open it floats over the top-LEFT on desktop, so nudge
   // the framed (camera-centered) object to the right with a cheap GPU transform
   // so the panel can never occlude the planet/sun you just selected. Mobile shows
@@ -57,19 +60,26 @@ function GalaxyView() {
               transition: "transform 450ms cubic-bezier(0.16,1,0.3,1)",
             }}
           >
-            <Scene />
+            {/* Only the canvas is swapped if the 3D scene crashes at runtime;
+                the HUD, nav and panels below keep working. */}
+            <ErrorBoundary
+              fallback={<WebGLFallback variant="error" embedded />}
+              onError={() => setSceneCrashed(true)}
+            >
+              <Scene />
+            </ErrorBoundary>
           </div>
           {/* 2D HUD stays put (not translated) so nothing clips off the left edge. */}
-          <FlyCockpit />
-          <Overlay />
+          {!sceneCrashed && <FlyCockpit />}
+          <Overlay galaxyless={sceneCrashed} />
           {/* The cockpit dashboard is hidden during the intro so nothing covers
               the title screen. */}
-          {introFinished && <Dashboard />}
+          {(introFinished || sceneCrashed) && <Dashboard />}
           {/* Hoisted OUT of the Overlay (z-10) subtree to a top-level sibling so
               its z-40 actually stacks ABOVE the navbar (z-30) — otherwise the
               tour card is trapped under the Overlay's stacking context and the
               navbar clips its bottom edge. Self-gates on tourActive. */}
-          {introFinished && featureEnabled("guided-tour") && <TourOverlay />}
+          {introFinished && !sceneCrashed && featureEnabled("guided-tour") && <TourOverlay />}
         </>
       ) : (
         // Non-member on a non-default scientist: the interactive galaxy is
@@ -86,13 +96,25 @@ function GalaxyView() {
 // or not. The default scientist is fully free; deep exploration of OTHER
 // searched scientists is gated by the paywall (see store + Paywall).
 function GalaxyHome() {
-  // Probe WebGL once on mount. If the browser/device can't render it, show the
-  // friendly fallback instead of mounting <Canvas> (which would throw and blank
-  // the page). The ErrorBoundary is the runtime safety net for everything else.
-  const [webglOk] = useState(isWebGLAvailable);
+  // Probe WebGL once. If the browser/device can't render it, only the galaxy
+  // canvas is replaced by the friendly notice: the header, the cockpit nav, the
+  // Info/Ask/Personalize panels and sign-in keep working (bug 2026-12-15: the
+  // notice used to replace the whole app on every route).
+  const [webglOk] = useState(webglSupported);
 
   if (!webglOk) {
-    return <WebGLFallback variant="no-webgl" />;
+    return (
+      <ErrorBoundary fallback={<WebGLFallback variant="error" />}>
+        <div
+          data-galaxyless=""
+          className="w-screen h-[100dvh] bg-black text-foreground overflow-hidden relative font-sans"
+        >
+          <WebGLFallback variant="no-webgl" embedded />
+          <Overlay galaxyless />
+          <Dashboard />
+        </div>
+      </ErrorBoundary>
+    );
   }
 
   return (
@@ -102,6 +124,37 @@ function GalaxyHome() {
         <DatasetLoadingOverlay />
       </div>
     </ErrorBoundary>
+  );
+}
+
+// A made-up address: the server answers 404 (api-server spaRoutes.ts) and the
+// app says so, with a way back, instead of silently drawing the galaxy.
+function NotFoundPage() {
+  const [, setLocation] = useLocation();
+  return (
+    <div
+      data-not-found=""
+      className="flex min-h-[100dvh] w-screen items-center justify-center bg-black px-6 text-ink font-sans"
+    >
+      <div className="glass-panel w-full max-w-md p-7 text-center">
+        <p className="font-display text-xs uppercase tracking-[0.35em] text-accent">
+          Cosmograph
+        </p>
+        <h1 className="mt-4 font-display text-2xl tracking-tight text-ink">
+          Nothing at this address
+        </h1>
+        <p className="mt-3 text-sm leading-relaxed text-ink-dim">
+          This page doesn't exist. The galaxy is one tap away.
+        </p>
+        <button
+          type="button"
+          onClick={() => setLocation("/")}
+          className="mt-6 inline-flex items-center justify-center gap-2 border-2 border-edge bg-white/5 px-6 py-3 font-display text-xs uppercase tracking-widest text-ink transition-colors hover:bg-white/10"
+        >
+          Back to the galaxy
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -163,7 +216,7 @@ function AppShell({
         <Switch>
           <Route path="/" component={GalaxyHome} />
           {authRoutes}
-          <Route component={GalaxyHome} />
+          <Route component={NotFoundPage} />
         </Switch>
         <Paywall />
         <Sonner theme="dark" position="top-center" richColors />
