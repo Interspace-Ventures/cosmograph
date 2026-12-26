@@ -4,7 +4,3 @@
     "externalPackages": ["@bitwarden/sdk-wasm", "@1password/sdk"]
   }
 }
-
-
-
-

@@ -221,7 +221,7 @@ export async function loadStripeSecrets(
     op = readOnePasswordConfig(env, () => null);
   } catch (err) {
     console.error(
-      `billing: ${err instanceof OnePasswordLookupError ? err.message : "1Password settings are invalid"`
+      `billing: ${err instanceof OnePasswordLookupError ? err.message : "1Password settings are invalid"}`,
     );
   }
   const bwsToken = env.BWS_ACCESS_TOKEN?.trim() || null;
@@ -272,7 +272,7 @@ function checkShape(secrets: StripeSecrets, mode: StripeMode, source: string): v
     !/^whsec_[A-Za-z0-9]{10,}$/.test(secrets.webhookSecret)
   ) {
     console.error(
-      `billing: ${source} Stripe secrets have the wrong shape or the wrong mode for STRIPE_MODE`
+      `billing: ${source} Stripe secrets have the wrong shape or the wrong mode for STRIPE_MODE`,
     );
     throw unavailable();
   }
@@ -295,7 +295,7 @@ async function readStripeSecrets(
           err instanceof OnePasswordLookupError || err instanceof LookupError
             ? err.message
             : "sdk error"
-        })`
+        })`,
       );
     }
     if (fromOp) {

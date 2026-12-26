@@ -7,10 +7,11 @@ import { ConvexError } from "convex/values";
  * Everything read here is plain, non-secret env on the Convex deployment, set
  * by Exo delivery. Stripe secrets are deliberately NOT here: the Node action
  * reads the Stripe secret key and the webhook signing secret from Cosmograph's
-  * 1Password (BC35; OP_SERVICE_ACCOUNT_TOKEN + optional OP_VAULT, item titles =
+ * 1Password (BC35; OP_SERVICE_ACCOUNT_TOKEN + optional OP_VAULT, item titles =
  * the secret names below), Bitwarden only as fallback (lib/bwsSecrets.ts), in memory
- * only. The only secret on the deployment is the read-only machine-account
- * access token BWS_ACCESS_TOKEN.
+ * only. The only secret on the deployment is the read-only 1Password service
+ * account token OP_SERVICE_ACCOUNT_TOKEN (BWS_ACCESS_TOKEN while the Bitwarden
+ * fallback remains).
  *
  *   STRIPE_PRICE_ANNUAL / STRIPE_PRICE_LIFETIME  pre-existing Price ids
  *     (created once, outside the app; the app never creates or edits prices)
@@ -225,7 +226,7 @@ export function billingConfig(env: Env = process.env): BillingConfig | null {
   if (!PRICE_ID.test(annual) || !PRICE_ID.test(lifetime) || annual === lifetime) {
     return null;
   }
-    const secretNames = {
+  const secretNames = {
     secretKeyEnv: "BWS_STRIPE_SECRET_KEY_NAME",
     webhookSecretEnv: "BWS_STRIPE_WEBHOOK_SECRET_NAME",
   };
