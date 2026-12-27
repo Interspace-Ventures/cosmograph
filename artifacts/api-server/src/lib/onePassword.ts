@@ -5,13 +5,20 @@
  *
  *   OP_SERVICE_ACCOUNT_TOKEN       read-only service account token (ops_...), the one secret on the host
  *   OP_SERVICE_ACCOUNT_TOKEN_FILE  optional: path to a Render Secret File holding it
+ *                                  (read only when the caller passes a file reader)
  *   OP_VAULT                       optional vault title or id; unset = the one vault the token sees
  *
  * The item TITLE is the secret name (the same names the Bitwarden project
  * used) and the value is its password field (else an API Credential's
  * credential field, else a lone concealed field). A title held by more than
- * one active item is ambiguous. Values never leave this module except to the
- * caller; errors carry our own messages, never SDK or server text.
+ * one active item is ambiguous.
+ *
+ * This is the one copy of the reader: convex/lib/onePassword.ts re-exports it
+ * for the Convex billing actions (Convex bundles it from here; it has no file
+ * system, so it passes no file reader and names its own integration).
+ *
+ * Values never leave this module except to the caller; errors carry our own
+ * messages, never SDK or server text.
  */
 
 const SERVICE_ACCOUNT_TOKEN = /^ops_[A-Za-z0-9_\-+/=.]{20,}$/;
@@ -44,11 +51,11 @@ export const isServiceAccountTokenShape = (value: string): boolean =>
  */
 export function readOnePasswordConfig(
   env: Env,
-  readFile: (path: string) => string | null,
+  readFile?: (path: string) => string | null,
 ): OnePasswordConfig | null {
-  const tokenFile = env["OP_SERVICE_ACCOUNT_TOKEN_FILE"]?.trim();
+  const tokenFile = readFile ? env["OP_SERVICE_ACCOUNT_TOKEN_FILE"]?.trim() : undefined;
   let token = env["OP_SERVICE_ACCOUNT_TOKEN"]?.trim() ?? "";
-  if (tokenFile) {
+  if (tokenFile && readFile) {
     token = readFile(tokenFile)?.trim() ?? "";
     if (!token) throw new OnePasswordLookupError("OP_SERVICE_ACCOUNT_TOKEN_FILE names a missing or empty file");
   }
@@ -79,45 +86,49 @@ export function sdkReason(error: unknown): string {
  * @1password/sdk reads its .wasm from its own package directory, so build.mjs
  * keeps it external (a real node_modules import).
  */
-export const defaultOnePasswordClientFactory: OnePasswordClientFactory = async (token) => {
-  let mod: { createClient?: (o: unknown) => Promise<unknown>; default?: { createClient?: (o: unknown) => Promise<unknown> } };
-  try {
-    mod = (await import("@1password/sdk")) as unknown as typeof mod;
-  } catch {
-    throw new OnePasswordLookupError("the 1Password SDK is unavailable");
-  }
-  const createClient = mod.createClient ?? mod.default?.createClient;
-  if (!createClient) throw new OnePasswordLookupError("the 1Password SDK is unavailable");
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let client: any;
-  try {
-    client = await createClient({ auth: token, integrationName: "Cosmograph", integrationVersion: "v1" });
-  } catch (error) {
-    throw new OnePasswordLookupError(`1Password refused the service account token (${sdkReason(error)})`);
-  }
-  return {
-    listVaults: async () =>
-      ((await client.vaults.list()) as { id: string; title: string }[]).map((v) => ({ id: v.id, title: v.title })),
-    listItems: async (vaultId) =>
-      (
-        (await client.items.list(vaultId, {
-          type: "ByState",
-          content: { active: true, archived: false },
-        })) as { id: string; title: string }[]
-      ).map((i) => ({ id: i.id, title: i.title })),
-    getItems: async (vaultId, ids) => {
-      const response = (await client.items.getAll(vaultId, ids)) as {
-        individualResponses?: { error?: unknown; content?: OpItem }[];
-      };
-      const items: OpItem[] = [];
-      for (const r of response.individualResponses ?? []) {
-        if (r.error || !r.content) throw new OnePasswordLookupError("a 1Password item could not be read");
-        items.push(r.content);
-      }
-      return items;
-    },
+export const createOnePasswordClientFactory =
+  (integrationName: string): OnePasswordClientFactory =>
+  async (token) => {
+    let mod: { createClient?: (o: unknown) => Promise<unknown>; default?: { createClient?: (o: unknown) => Promise<unknown> } };
+    try {
+      mod = (await import("@1password/sdk")) as unknown as typeof mod;
+    } catch {
+      throw new OnePasswordLookupError("the 1Password SDK is unavailable");
+    }
+    const createClient = mod.createClient ?? mod.default?.createClient;
+    if (!createClient) throw new OnePasswordLookupError("the 1Password SDK is unavailable");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let client: any;
+    try {
+      client = await createClient({ auth: token, integrationName, integrationVersion: "v1" });
+    } catch (error) {
+      throw new OnePasswordLookupError(`1Password refused the service account token (${sdkReason(error)})`);
+    }
+    return {
+      listVaults: async () =>
+        ((await client.vaults.list()) as { id: string; title: string }[]).map((v) => ({ id: v.id, title: v.title })),
+      listItems: async (vaultId) =>
+        (
+          (await client.items.list(vaultId, {
+            type: "ByState",
+            content: { active: true, archived: false },
+          })) as { id: string; title: string }[]
+        ).map((i) => ({ id: i.id, title: i.title })),
+      getItems: async (vaultId, ids) => {
+        const response = (await client.items.getAll(vaultId, ids)) as {
+          individualResponses?: { error?: unknown; content?: OpItem }[];
+        };
+        const items: OpItem[] = [];
+        for (const r of response.individualResponses ?? []) {
+          if (r.error || !r.content) throw new OnePasswordLookupError("a 1Password item could not be read");
+          items.push(r.content);
+        }
+        return items;
+      },
+    };
   };
-};
+
+export const defaultOnePasswordClientFactory: OnePasswordClientFactory = createOnePasswordClientFactory("Cosmograph");
 
 export function itemSecretValue(item: OpItem): string | null {
   const fields = item.fields ?? [];
