@@ -164,6 +164,9 @@ importers:
 
   .:
     dependencies:
+      '@1password/sdk':
+        specifier: 0.6.0
+        version: 0.6.0
       '@bitwarden/sdk-wasm':
         specifier: 0.1.0
         version: 0.1.0
