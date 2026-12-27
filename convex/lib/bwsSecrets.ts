@@ -211,14 +211,14 @@ export async function loadStripeSecrets(
   const env = opts.env ?? process.env;
   if (forbiddenSecretEnv(env).length > 0) {
     console.error(
-      "billing: a Stripe secret is set as deployment env; refusing to run. Remove it (secrets come from 1Password only).",
+      "billing: a Stripe secret is set as deployment env; refusing to run. Remove it (Stripe secrets are read from 1Password, or from Bitwarden while that fallback remains).",
     );
     throw unavailable();
   }
 
   let op: OnePasswordConfig | null = null;
   try {
-    op = readOnePasswordConfig(env, () => null);
+    op = readOnePasswordConfig(env);
   } catch (err) {
     console.error(
       `billing: ${err instanceof OnePasswordLookupError ? err.message : "1Password settings are invalid"}`,
