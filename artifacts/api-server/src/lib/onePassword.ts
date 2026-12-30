@@ -8,6 +8,9 @@
  *   OP_SERVICE_ACCOUNT_TOKEN_FILE  optional: path to a Render Secret File holding it
  *                                  (read only when the caller passes a file reader)
  *   OP_VAULT                       optional vault title or id; unset = the one vault the token sees
+ *   OP_ENVIRONMENT                 optional 1Password Environment name or id (BC60). When set, secrets
+ *                                  are read from that Environment (secret NAME = the wanted name) and
+ *                                  OP_VAULT is ignored; the token needs only Read on the Environment.
  *
  * The item TITLE is the secret name (the same names the Bitwarden project
  * used) and the value is its password field (else an API Credential's
@@ -35,11 +38,13 @@ export interface OnePasswordClientLike {
   listVaults(): Promise<{ id: string; title: string }[]>;
   listItems(vaultId: string): Promise<{ id: string; title: string }[]>;
   getItems(vaultId: string, ids: string[]): Promise<OpItem[]>;
+  /** BC60: every secret in one 1Password Environment (name or id), values revealed. */
+  listEnvironmentSecrets?(environment: string): Promise<{ name: string; value: string }[]>;
 }
 
 export type OnePasswordClientFactory = (token: string) => Promise<OnePasswordClientLike>;
 
-export type OnePasswordConfig = { token: string; vault: string | null };
+export type OnePasswordConfig = { token: string; vault: string | null; environment?: string | null };
 
 type Env = Record<string, string | undefined>;
 
@@ -64,7 +69,9 @@ export function readOnePasswordConfig(
   if (!isServiceAccountTokenShape(token)) {
     throw new OnePasswordLookupError("OP_SERVICE_ACCOUNT_TOKEN is not a 1Password service account token");
   }
-  return { token, vault: env["OP_VAULT"]?.trim() || null };
+  const environment = env["OP_ENVIRONMENT"]?.trim() || null;
+  // The key is present only when set, so configs without an Environment keep their old shape.
+  return { token, vault: env["OP_VAULT"]?.trim() || null, ...(environment ? { environment } : {}) };
 }
 
 const SDK_REASONS: [RegExp, string][] = [
@@ -126,6 +133,11 @@ export const createOnePasswordClientFactory =
         }
         return items;
       },
+      listEnvironmentSecrets: async (environment) =>
+        ((await client.environments.listSecrets(environment, true)) as { name: string; value: string }[]).map((x) => ({
+          name: x.name,
+          value: x.value,
+        })),
     };
   };
 
@@ -154,6 +166,29 @@ export async function fetchOnePasswordSecrets(
 ): Promise<{ values: Map<string, string>; ambiguous: string[]; unusable: string[] }> {
   try {
     const client = await factory(config.token);
+    if (config.environment) {
+      if (!client.listEnvironmentSecrets) throw new OnePasswordLookupError("this 1Password client cannot read Environments");
+      let secrets: { name: string; value: string }[];
+      try {
+        secrets = await client.listEnvironmentSecrets(config.environment);
+      } catch (error) {
+        throw new OnePasswordLookupError(`the token cannot read the Environment OP_ENVIRONMENT names (${sdkReason(error)})`);
+      }
+      const wantedNames = new Set(names);
+      const counts = new Map<string, number>();
+      for (const x of secrets) if (wantedNames.has(x.name)) counts.set(x.name, (counts.get(x.name) ?? 0) + 1);
+      const values = new Map<string, string>();
+      const ambiguous: string[] = [];
+      const unusable: string[] = [];
+      for (const [name, n] of counts) if (n > 1) ambiguous.push(name);
+      for (const x of secrets) {
+        if (!wantedNames.has(x.name) || ambiguous.includes(x.name)) continue;
+        const value = x.value?.trim();
+        if (value) values.set(x.name, value);
+        else if (!unusable.includes(x.name)) unusable.push(x.name);
+      }
+      return { values, ambiguous, unusable };
+    }
     const vaults = await client.listVaults();
     let vault: { id: string; title: string } | undefined;
     if (config.vault) {

@@ -11,6 +11,9 @@
 //   OP_SERVICE_ACCOUNT_TOKEN        the one secret on the host: a read-only service account token (ops_...)
 //   OP_SERVICE_ACCOUNT_TOKEN_FILE   optional alternative: path to a Render Secret File holding the token
 //   OP_VAULT                        optional: vault title or id. Unset: the one vault the token can see.
+//   OP_ENVIRONMENT                  optional (BC60): 1Password Environment name or id. When set, secrets are
+//                                   read from that Environment (secret NAME = item title above) and OP_VAULT
+//                                   is ignored; the token then needs only Read on that Environment.
 //
 // One item per secret: the item TITLE is the secret name (e.g. CONVEX_DEPLOY_KEY, CONVEX_ENV_<NAME>,
 // COSMOGRAPH_PROD_EXO_INTAKE_SECRET), the same names the Bitwarden project used, and the value is its
@@ -61,7 +64,9 @@ export function readOnePasswordConfig(env, readFile) {
       'Cosmograph secrets: OP_SERVICE_ACCOUNT_TOKEN is not a 1Password service account token.',
     )
   const vault = env.OP_VAULT?.trim() || null
-  return { token, vault }
+  const environment = env.OP_ENVIRONMENT?.trim() || null
+  // The key is present only when set, so configs without an Environment keep their old shape.
+  return environment ? { token, vault, environment } : { token, vault }
 }
 
 /** Allowlisted causes, matched on the SDK message. Only the label leaves; never the message text. */
@@ -136,6 +141,12 @@ export async function defaultOnePasswordClient(config) {
       }
       return items
     },
+    /** BC60: every secret in one Environment (name or id), values revealed. @param {string} environment */
+    listEnvironmentSecrets: async (environment) =>
+      (await client.environments.listSecrets(environment, true)).map((/** @type {any} */ x) => ({
+        name: x.name,
+        value: x.value,
+      })),
   }
 }
 
@@ -196,6 +207,38 @@ export async function fetchOnePasswordSecrets(config, names, options = {}) {
     } catch (error) {
       if (error instanceof OnePasswordError) throw error
       throw new OnePasswordError('Cosmograph secrets: could not sign in to 1Password.')
+    }
+    if (config.environment) {
+      if (typeof client.listEnvironmentSecrets !== 'function')
+        throw new OnePasswordError('Cosmograph secrets: this 1Password client cannot read Environments.')
+      let secrets
+      try {
+        secrets = await client.listEnvironmentSecrets(config.environment)
+      } catch (error) {
+        throw new OnePasswordError(
+          `Cosmograph secrets: the service account cannot read the 1Password Environment OP_ENVIRONMENT names (${sdkReason(error)}).`,
+        )
+      }
+      const titles = Array.isArray(names) ? new Set(names) : null
+      /** @type {(title: string) => boolean} */
+      const want =
+        typeof names === 'function' ? names : titles ? (title) => titles.has(title) : () => true
+      /** @type {Map<string, number>} */
+      const counts = new Map()
+      for (const x of secrets) if (want(x.name)) counts.set(x.name, (counts.get(x.name) ?? 0) + 1)
+      /** @type {string[]} */
+      const ambiguous = [...counts].filter(([, n]) => n > 1).map(([name]) => name)
+      /** @type {Map<string, string>} */
+      const values = new Map()
+      /** @type {string[]} */
+      const unusable = []
+      for (const x of secrets) {
+        if (!want(x.name) || ambiguous.includes(x.name)) continue
+        const value = x.value?.trim()
+        if (value) values.set(x.name, value)
+        else if (!unusable.includes(x.name)) unusable.push(x.name)
+      }
+      return { values, ambiguous, unusable, vaultId: null, environment: config.environment }
     }
     const vaults = await client.listVaults()
     let vault
