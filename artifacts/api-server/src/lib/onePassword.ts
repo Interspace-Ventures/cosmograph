@@ -69,7 +69,9 @@ export function readOnePasswordConfig(
   if (!isServiceAccountTokenShape(token)) {
     throw new OnePasswordLookupError("OP_SERVICE_ACCOUNT_TOKEN is not a 1Password service account token");
   }
-  return { token, vault: env["OP_VAULT"]?.trim() || null, environment: env["OP_ENVIRONMENT"]?.trim() || null };
+  const environment = env["OP_ENVIRONMENT"]?.trim() || null;
+  // The key is present only when set, so configs without an Environment keep their old shape.
+  return { token, vault: env["OP_VAULT"]?.trim() || null, ...(environment ? { environment } : {}) };
 }
 
 const SDK_REASONS: [RegExp, string][] = [

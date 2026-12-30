@@ -328,7 +328,7 @@ test("BC60: OP_ENVIRONMENT is read into the config and OP_VAULT is kept alongsid
   const c = readOnePasswordConfig({ OP_SERVICE_ACCOUNT_TOKEN: ENV_TOKEN, OP_VAULT: "Cosmograph Staging", OP_ENVIRONMENT: " Cosmograph Staging " });
   assert.equal(c.environment, "Cosmograph Staging");
   assert.equal(c.vault, "Cosmograph Staging");
-  assert.equal(readOnePasswordConfig({ OP_SERVICE_ACCOUNT_TOKEN: ENV_TOKEN }).environment, null);
+  assert.equal("environment" in readOnePasswordConfig({ OP_SERVICE_ACCOUNT_TOKEN: ENV_TOKEN }), false);
 });
 
 test("BC60: with OP_ENVIRONMENT the secrets come from the Environment, never a vault", async () => {

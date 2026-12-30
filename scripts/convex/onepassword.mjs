@@ -65,7 +65,8 @@ export function readOnePasswordConfig(env, readFile) {
     )
   const vault = env.OP_VAULT?.trim() || null
   const environment = env.OP_ENVIRONMENT?.trim() || null
-  return { token, vault, environment }
+  // The key is present only when set, so configs without an Environment keep their old shape.
+  return environment ? { token, vault, environment } : { token, vault }
 }
 
 /** Allowlisted causes, matched on the SDK message. Only the label leaves; never the message text. */

@@ -359,9 +359,9 @@ function envFactory(secrets: { name: string; value: string }[], calls = { vault:
   });
 }
 
-test("BC60: readOnePasswordConfig picks up OP_ENVIRONMENT (null when unset)", () => {
+test("BC60: readOnePasswordConfig picks up OP_ENVIRONMENT (absent when unset)", () => {
   assert.equal(readOnePasswordConfig({ OP_SERVICE_ACCOUNT_TOKEN: OP_TOKEN, OP_ENVIRONMENT: "Cosmograph Staging" })?.environment, "Cosmograph Staging");
-  assert.equal(readOnePasswordConfig({ OP_SERVICE_ACCOUNT_TOKEN: OP_TOKEN })?.environment, null);
+  assert.deepEqual(readOnePasswordConfig({ OP_SERVICE_ACCOUNT_TOKEN: OP_TOKEN, OP_VAULT: "V" }), { token: OP_TOKEN, vault: "V" });
 });
 
 test("BC60: with an Environment set, Stripe names are read from it and no vault is listed", async () => {
