@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { fetchProjectSecrets, readBitwardenConfig } from "./bitwarden.mjs";
 import { convexEnvFromBitwarden, planEnvChanges } from "./convex-env.mjs";
 import { deployArgs, guardDeploy, main, scrub } from "./deploy-from-bitwarden.mjs";
-import { OnePasswordError, fetchOnePasswordSecrets, itemSecretValue } from "./onepassword.mjs";
+import { OnePasswordError, fetchOnePasswordSecrets, itemSecretValue, readOnePasswordConfig } from "./onepassword.mjs";
 import { reconcileNames } from "./secrets.mjs";
 
 const ORG = "26d8cde4-6650-4416-b799-b4f90104b84c";
@@ -313,4 +313,48 @@ test("fetchOnePasswordSecrets fetches only wanted titles and reports unusable it
   assert.deepEqual(gets.sort(), ["a", "c"]);
   assert.deepEqual([...got.values.keys()], ["CONVEX_DEPLOY_KEY"]);
   assert.deepEqual(got.unusable, ["CONVEX_ENV_EMPTY"]);
+});
+
+// --- BC60: 1Password Environments (OP_ENVIRONMENT) ---
+const ENV_TOKEN = "ops_" + "f".repeat(40);
+const envClient = (secrets, calls = { vault: 0, env: 0 }) => async () => ({
+  listVaults: async () => { calls.vault++; return []; },
+  listItems: async () => { calls.vault++; return []; },
+  getItems: async () => { calls.vault++; return []; },
+  listEnvironmentSecrets: async (name) => { calls.env++; if (name !== "Cosmograph Staging") throw new Error("not found"); return secrets; },
+});
+
+test("BC60: OP_ENVIRONMENT is read into the config and OP_VAULT is kept alongside", () => {
+  const c = readOnePasswordConfig({ OP_SERVICE_ACCOUNT_TOKEN: ENV_TOKEN, OP_VAULT: "Cosmograph Staging", OP_ENVIRONMENT: " Cosmograph Staging " });
+  assert.equal(c.environment, "Cosmograph Staging");
+  assert.equal(c.vault, "Cosmograph Staging");
+  assert.equal(readOnePasswordConfig({ OP_SERVICE_ACCOUNT_TOKEN: ENV_TOKEN }).environment, null);
+});
+
+test("BC60: with OP_ENVIRONMENT the secrets come from the Environment, never a vault", async () => {
+  const calls = { vault: 0, env: 0 };
+  const got = await fetchOnePasswordSecrets(
+    { token: ENV_TOKEN, vault: "ignored", environment: "Cosmograph Staging" },
+    (n) => n === "CONVEX_DEPLOY_KEY" || n.startsWith("CONVEX_ENV_"),
+    { createClient: envClient([{ name: "CONVEX_DEPLOY_KEY", value: " k1 " }, { name: "OTHER", value: "x" }, { name: "CONVEX_ENV_A", value: "" }], calls) },
+  );
+  assert.deepEqual([...got.values], [["CONVEX_DEPLOY_KEY", "k1"]]);
+  assert.deepEqual(got.unusable, ["CONVEX_ENV_A"]);
+  assert.deepEqual(got.ambiguous, []);
+  assert.equal(calls.vault, 0);
+  assert.equal(calls.env, 1);
+});
+
+test("BC60: duplicate Environment secret names are ambiguous; an unreadable Environment fails closed", async () => {
+  const got = await fetchOnePasswordSecrets(
+    { token: ENV_TOKEN, vault: null, environment: "Cosmograph Staging" },
+    ["CONVEX_DEPLOY_KEY"],
+    { createClient: envClient([{ name: "CONVEX_DEPLOY_KEY", value: "a" }, { name: "CONVEX_DEPLOY_KEY", value: "b" }]) },
+  );
+  assert.equal(got.values.size, 0);
+  assert.deepEqual(got.ambiguous, ["CONVEX_DEPLOY_KEY"]);
+  await assert.rejects(
+    fetchOnePasswordSecrets({ token: ENV_TOKEN, vault: null, environment: "Nope" }, ["CONVEX_DEPLOY_KEY"], { createClient: envClient([]) }),
+    (e) => e instanceof OnePasswordError && /OP_ENVIRONMENT/.test(e.message) && !/Nope/.test(e.message),
+  );
 });

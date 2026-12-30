@@ -343,3 +343,43 @@ test("field selection: password, then API credential, then a lone concealed fiel
   assert.equal(itemSecretValue(it(f("username", "Text", "u"))), null);
   assert.equal(itemSecretValue({ id: "i", title: "T" }), null);
 });
+
+// --- BC60: 1Password Environments (OP_ENVIRONMENT) ---
+
+function envFactory(secrets: { name: string; value: string }[], calls = { vault: 0, env: 0 }): OnePasswordClientFactory {
+  return async () => ({
+    listVaults: async () => { calls.vault++; return []; },
+    listItems: async () => { calls.vault++; return []; },
+    getItems: async () => { calls.vault++; return []; },
+    listEnvironmentSecrets: async (name: string) => {
+      calls.env++;
+      if (name !== "Cosmograph Staging") throw new Error("not found");
+      return secrets;
+    },
+  });
+}
+
+test("BC60: readOnePasswordConfig picks up OP_ENVIRONMENT (null when unset)", () => {
+  assert.equal(readOnePasswordConfig({ OP_SERVICE_ACCOUNT_TOKEN: OP_TOKEN, OP_ENVIRONMENT: "Cosmograph Staging" })?.environment, "Cosmograph Staging");
+  assert.equal(readOnePasswordConfig({ OP_SERVICE_ACCOUNT_TOKEN: OP_TOKEN })?.environment, null);
+});
+
+test("BC60: with an Environment set, Stripe names are read from it and no vault is listed", async () => {
+  const calls = { vault: 0, env: 0 };
+  const got = await fetchOnePasswordSecrets(
+    { token: OP_TOKEN, vault: "ignored", environment: "Cosmograph Staging" },
+    [KEY_NAME, HOOK_NAME],
+    envFactory([{ name: KEY_NAME, value: OP_SK }, { name: HOOK_NAME, value: OP_WH }, { name: "UNRELATED", value: "x" }], calls),
+  );
+  assert.equal(got.values.get(KEY_NAME), OP_SK);
+  assert.equal(got.values.get(HOOK_NAME), OP_WH);
+  assert.equal(got.values.size, 2);
+  assert.equal(calls.vault, 0);
+});
+
+test("BC60: an Environment the token cannot read fails closed with our own message", async () => {
+  await assert.rejects(
+    fetchOnePasswordSecrets({ token: OP_TOKEN, vault: null, environment: "Other" }, [KEY_NAME], envFactory([])),
+    (e: unknown) => e instanceof OnePasswordLookupError && /OP_ENVIRONMENT/.test((e as Error).message),
+  );
+});
