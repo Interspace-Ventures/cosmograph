@@ -6,7 +6,7 @@ import type { Auth, UserIdentity } from "convex/server";
  *
  * Cosmograph is a pure relying party of Exo ID (Exo ADR 0004), the same
  * pattern Universe, Construct and Observatory use. Exo is the only OAuth
- * client; it mints RS256 access tokens with `iss` = the Exo ID issuer,
+ * client; it mints RS256 (moving to ES256) access tokens with `iss` = the Exo ID issuer,
  * `aud` = the Exo app id, `sub` = the Exo user id, plus `email`,
  * `email_verified` and `name`. Convex verifies them against Exo's public JWKS
  * (see convex/auth.config.ts). There is no client secret, signing key or other

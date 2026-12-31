@@ -15,7 +15,7 @@ Cosmograph staging is a private review surface, not a second public launch.
 - access: only through the EXO gateway (Exo Imprint sign-in + staging grant)
 
 The EXO gateway signs the reviewer in with Exo Imprint, checks their staging
-grant, and forwards the request with a short-lived RS256 token
+grant, and forwards the request with a short-lived RS256 (or ES256) token
 (`x-exo-gateway-token`, `aud = exo-gateway:cosmograph`). The origin verifies it
 against Exo Key's public JWKS and answers `403` to anything without it, so the
 onrender.com origin URL is useless on its own. Only the health endpoint and
