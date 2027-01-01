@@ -612,7 +612,7 @@ test("webhook HTTP: serves on billing config alone, independent of the convex-ac
 test("webhook: signed events apply below the HTTP edge with the flag off (no flag read)", async () => {
   process.env.FEATURE_FLAG_OVERRIDES = "";
   const event = lifetimeSession();
-  assert.equal(await webhook(event), 200);
+  assert.equal((await webhook(event)).status, 200);
   assert.equal(alice()?.hasPaid, true);
 });
 
