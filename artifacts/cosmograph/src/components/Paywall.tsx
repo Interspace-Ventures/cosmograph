@@ -1,6 +1,7 @@
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Heart } from "lucide-react";
 import { useAppState } from "@/lib/store";
+import { MEMBERSHIP_PER_YEAR } from "@/config/pricing";
 import {
   MembershipActions,
   WhyAccountNote,
@@ -80,7 +81,7 @@ export function Paywall() {
             </div>
 
             <p className="mt-3 text-center font-mono text-[10px] leading-relaxed text-ink-dim/70">
-              Secure checkout by Stripe · $7/year, renews annually
+              Secure checkout by Stripe · {MEMBERSHIP_PER_YEAR}, renews annually
             </p>
           </motion.div>
         </motion.div>

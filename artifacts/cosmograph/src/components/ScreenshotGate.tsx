@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import { toast } from "sonner";
 import { Copy, Check, Heart, ArrowLeft } from "lucide-react";
 import { useAppState } from "@/lib/store";
+import { MEMBERSHIP_PER_YEAR } from "@/config/pricing";
 import { Scene } from "@/components/Scene";
 import { PERKS } from "@/config/perks";
 import {
@@ -223,7 +224,7 @@ export function ScreenshotGate() {
           </div>
 
           <p className="mt-3 text-center font-mono text-[10px] leading-relaxed text-ink-dim/70">
-            Secure checkout by Stripe · $7/year, renews annually
+            Secure checkout by Stripe · {MEMBERSHIP_PER_YEAR}, renews annually
           </p>
         </motion.div>
       </div>

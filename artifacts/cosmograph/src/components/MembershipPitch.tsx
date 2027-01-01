@@ -1,9 +1,10 @@
 import { Lock } from "lucide-react";
 import { useAppState } from "@/lib/store";
+import { MEMBERSHIP_PER_YEAR, MEMBERSHIP_PRICE } from "@/config/pricing";
 
 // The membership headline + description shared by the Paywall modal and the
 // ScreenshotGate. Its copy adapts to the three states:
-//   • signed-out / non-member → "$7/year, includes 3 researchers"
+//   • signed-out / non-member → "$50/year, includes 3 researchers"
 //   • member with a free slot  → "uses 1 of your N included researchers"
 //   • member past the included slots → "add this researcher for +$1/year"
 export function MembershipPitch() {
@@ -22,7 +23,7 @@ export function MembershipPitch() {
           <span className="font-mono text-[10px] uppercase tracking-widest text-accent">
             {entitled
               ? "Membership · add a researcher"
-              : "Membership · $7 / year"}
+              : `Membership · ${MEMBERSHIP_PRICE} / year`}
           </span>
           <h2 className="text-xl font-title font-bold leading-tight tracking-tight text-ink">
             Unlock {activeAuthorLabel}'s galaxy
@@ -51,7 +52,7 @@ export function MembershipPitch() {
           <>
             This is a preview of{" "}
             <span className="text-ink">{activeAuthorLabel}</span>'s cosmograph.
-            Membership is <span className="text-ink">$7/year</span> and includes{" "}
+            Membership is <span className="text-ink">{MEMBERSHIP_PER_YEAR}</span> and includes{" "}
             <span className="text-ink">3 researchers</span>.
           </>
         )}

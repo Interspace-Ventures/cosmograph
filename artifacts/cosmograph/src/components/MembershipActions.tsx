@@ -2,6 +2,7 @@ import { useLocation } from "wouter";
 import { toast } from "sonner";
 import { Lock, Loader2, Rocket, ShieldCheck } from "lucide-react";
 import { useAppState } from "@/lib/store";
+import { MEMBERSHIP_PER_YEAR } from "@/config/pricing";
 import { SessionShow } from "@/lib/session";
 import { useUnlockFlow } from "@/lib/useUnlockFlow";
 import {
@@ -18,8 +19,8 @@ const BTN =
 // It renders one of three states:
 //   • signed-out          → "Subscribe" (routes to sign-up — new visitors need an
 //                            account first; the sign-up page links to sign-in)
-//   • signed-in non-member → "Join · $9.99/year" or "Lifetime · $29.99"
-//                            through Convex checkout.
+//   • signed-in non-member → "Join · $50/year" through Convex checkout
+//                            (one plan; lifetime is parked).
 //   • signed-in member     → "Unlock <name>" (researchers are included with
 //                            membership).
 export function MembershipActions({ onDone }: { onDone?: () => void }) {
@@ -90,30 +91,21 @@ export function MembershipActions({ onDone }: { onDone?: () => void }) {
             </span>
           </button>
         ) : (
-          <>
-            <button
-              onClick={() => startConvexCheckout("annual")}
-              disabled={busy}
-              style={ACCENT}
-              className={BTN}
-            >
-              {checkingOut ? (
-                <Loader2 size={14} className="animate-spin" />
-              ) : (
-                <Lock size={14} />
-              )}
-              <span>
-                {checkingOut ? "Starting checkout…" : "Join · $9.99/year"}
-              </span>
-            </button>
-            <button
-              onClick={() => startConvexCheckout("lifetime")}
-              disabled={busy}
-              className="mt-2 w-full py-1.5 font-mono text-[11px] uppercase tracking-widest text-ink-dim underline-offset-4 hover:underline disabled:opacity-60"
-            >
-              Or lifetime · $29.99 once
-            </button>
-          </>
+          <button
+            onClick={() => startConvexCheckout("annual")}
+            disabled={busy}
+            style={ACCENT}
+            className={BTN}
+          >
+            {checkingOut ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <Lock size={14} />
+            )}
+            <span>
+              {checkingOut ? "Starting checkout…" : `Join · ${MEMBERSHIP_PER_YEAR}`}
+            </span>
+          </button>
         )}
       </SessionShow>
     </>

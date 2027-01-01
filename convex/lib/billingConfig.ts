@@ -1,8 +1,11 @@
 import { ConvexError } from "convex/values";
 
 /**
- * Non-secret billing configuration (migration Phase 3), absorbed from draft
- * PR #12 "Billing v2": $9.99/year (auto-renews) or $29.99 lifetime.
+ * Non-secret billing configuration (migration Phase 3). Membership is one
+ * plan: $50.00/year, auto-renewing, the same every year (Samir 4043266b,
+ * 2027-01-01). The $9.99/yr and $29.99 lifetime tiers are parked: lifetime
+ * checkout is offered only while STRIPE_PRICE_LIFETIME is set (unset in
+ * production); lifetime entitlements already granted keep working.
  *
  * Everything read here is plain, non-secret env on the Convex deployment, set
  * by Exo delivery. Stripe secrets are deliberately NOT here: the Node action
@@ -13,8 +16,12 @@ import { ConvexError } from "convex/values";
  * account token OP_SERVICE_ACCOUNT_TOKEN (BWS_ACCESS_TOKEN while the Bitwarden
  * fallback remains).
  *
- *   STRIPE_PRICE_ANNUAL / STRIPE_PRICE_LIFETIME  pre-existing Price ids
- *     (created once, outside the app; the app never creates or edits prices)
+ *   STRIPE_PRICE_ANNUAL    pre-existing $50.00/year Price id (required)
+ *   STRIPE_PRICE_LIFETIME  optional; unset = no lifetime checkout
+ *     (prices are created once, outside the app; the app never creates or edits them)
+ *   CHECKOUT_ALLOWLIST_SUBJECTS  optional comma list of Exo subjects that may
+ *     use checkout and the portal while the convex-account flag is off (test
+ *     accounts for a live smoke). Default empty = nobody.
  *   STRIPE_MODE            "test" (default) or "live"; the vault key must match
  *   BWS_ORGANIZATION_ID    Bitwarden organization id (UUID, not secret)
  *   BWS_PROJECT_ID         Secrets Manager project id (UUID, not secret)
@@ -31,12 +38,12 @@ export const MEMBER_PLANS: readonly MemberPlan[] = ["annual", "lifetime"];
 
 /** Expected price terms in USD cents. A configured price that differs is refused. */
 export const PLAN_AMOUNTS: Record<MemberPlan, number> = {
-  annual: 999,
+  annual: 5000,
   lifetime: 2999,
 };
 
 export const RENEWAL_NOTICE =
-  "Renews automatically every year at $9.99 until you cancel. Cancel anytime from your account. We'll email you before each renewal.";
+  "Renews automatically every year at $50 until you cancel. Cancel anytime from your account. We'll email you before each renewal.";
 export const LIFETIME_NOTICE =
   "One payment. Membership for as long as Cosmograph exists.";
 
@@ -139,7 +146,8 @@ export function bwsConfigFromEnv(
 }
 
 export interface BillingConfig {
-  priceIds: Record<MemberPlan, string>;
+  /** lifetime is null when no lifetime price is configured (not offered). */
+  priceIds: { annual: string; lifetime: string | null };
   origins: string[];
   limits: CheckoutLimits;
   bws: BwsConfig;
@@ -222,10 +230,11 @@ const PRICE_ID = /^price_[A-Za-z0-9]{6,64}$/;
  */
 export function billingConfig(env: Env = process.env): BillingConfig | null {
   const annual = env.STRIPE_PRICE_ANNUAL?.trim() ?? "";
-  const lifetime = env.STRIPE_PRICE_LIFETIME?.trim() ?? "";
-  if (!PRICE_ID.test(annual) || !PRICE_ID.test(lifetime) || annual === lifetime) {
-    return null;
-  }
+  const lifetimeRaw = env.STRIPE_PRICE_LIFETIME?.trim() ?? "";
+  if (!PRICE_ID.test(annual)) return null;
+  // Optional, but a set value must be a distinct, well-formed Price id.
+  if (lifetimeRaw && (!PRICE_ID.test(lifetimeRaw) || lifetimeRaw === annual)) return null;
+  const lifetime = lifetimeRaw || null;
   const secretNames = {
     secretKeyEnv: "BWS_STRIPE_SECRET_KEY_NAME",
     webhookSecretEnv: "BWS_STRIPE_WEBHOOK_SECRET_NAME",
@@ -256,6 +265,24 @@ export function billingConfig(env: Env = process.env): BillingConfig | null {
     stripeMode: mode,
     automaticTax: env.STRIPE_AUTOMATIC_TAX === "true",
   };
+}
+
+/** Exo subjects look like "exo|<id>"; anything with spaces or controls is dropped. */
+const SUBJECT = /^[A-Za-z0-9|:._@+-]{1,200}$/;
+export const MAX_CHECKOUT_ALLOWLIST = 20;
+
+/**
+ * Accounts that may use checkout and the portal while the convex-account
+ * flag is off (friends-and-family / live smoke). Default: empty, nobody.
+ */
+export function checkoutAllowlist(env: Env = process.env): string[] {
+  const out: string[] = [];
+  for (const raw of (env.CHECKOUT_ALLOWLIST_SUBJECTS ?? "").split(",")) {
+    const value = raw.trim();
+    if (value && SUBJECT.test(value) && !out.includes(value)) out.push(value);
+    if (out.length >= MAX_CHECKOUT_ALLOWLIST) break;
+  }
+  return out;
 }
 
 /** Exact-origin match against the allowlist (no path, credentials or junk). */

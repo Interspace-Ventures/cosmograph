@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Sparkles, Move3d, X } from "lucide-react";
 import { useAppState } from "@/lib/store";
+import { MEMBERSHIP_PRICE } from "@/config/pricing";
 
 // Fixed single-line height for every notification banner. Kept constant so the
 // header chrome can push down by a predictable amount (no measuring) and so the
@@ -81,10 +82,10 @@ export function BannerHost() {
           <Sparkles size={13} className="shrink-0 text-accent" />
           <span className="font-mono text-[11px] leading-tight tracking-wide text-ink-dim">
             <span className="uppercase tracking-widest text-accent">
-              Limited-time
+              Membership
             </span>{" "}
-            — full membership for just{" "}
-            <span className="text-ink">$7&nbsp;/&nbsp;year</span>.
+            — everything Cosmograph unlocks for{" "}
+            <span className="text-ink">{MEMBERSHIP_PRICE}&nbsp;/&nbsp;year</span>.
           </span>
         </span>
       ),
