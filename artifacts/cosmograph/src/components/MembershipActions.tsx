@@ -112,19 +112,20 @@ export function MembershipActions({ onDone }: { onDone?: () => void }) {
   );
 }
 
-// Shown only to signed-out visitors, next to the Subscribe CTA. Spells out why
+// Shown only to signed-out visitors, directly ABOVE the Subscribe CTA (text
+// sits above controls, never below them). Spells out why
 // the "Subscribe" button sends them to sign-up first — transparency about the
 // account requirement (membership + unlocks are tied to the account, sync across
 // devices, and billing stays self-serve) rather than a silent redirect.
 export function WhyAccountNote() {
   return (
     <SessionShow when="signed-out">
-      <p className="mt-3 flex items-start gap-2 text-[12px] leading-relaxed text-ink-dim">
+      <p className="mt-4 flex items-start gap-2 text-[12px] leading-relaxed text-ink-dim">
         <ShieldCheck size={13} className="mt-0.5 shrink-0 text-accent" />
         <span>
-          Subscribing creates a free account first. It's how your membership and
-          unlocked researchers stay tied to you — available on any device, with
-          billing you can manage or cancel anytime.
+          Subscribing creates a free account first, so your membership and
+          researchers stay with you on any device. Secure checkout by Stripe;
+          manage or cancel anytime.
         </span>
       </p>
     </SessionShow>

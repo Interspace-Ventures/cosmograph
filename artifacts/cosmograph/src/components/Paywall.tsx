@@ -1,7 +1,6 @@
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Heart } from "lucide-react";
 import { useAppState } from "@/lib/store";
-import { MEMBERSHIP_PER_YEAR } from "@/config/pricing";
 import {
   MembershipActions,
   WhyAccountNote,
@@ -30,7 +29,7 @@ export function Paywall() {
             exit={{ opacity: 0, scale: 0.96, y: 12 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="glass-panel relative w-full max-w-md p-6"
+            className="glass-panel relative w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto custom-scrollbar px-6 pt-6 pb-6"
           >
             <button
               onClick={() => setPaywallOpen(false)}
@@ -57,11 +56,12 @@ export function Paywall() {
               })}
             </ul>
 
-            <div className="mt-5 flex flex-col gap-2">
+            <WhyAccountNote />
+
+            {/* Sticky, so Subscribe stays on screen while the panel scrolls. */}
+            <div className="sticky bottom-0 z-10 -mx-6 mt-3 border-t-2 border-edge bg-[#05050d]/95 px-6 py-3 backdrop-blur-sm flex flex-col gap-2">
               <MembershipActions onDone={() => setPaywallOpen(false)} />
             </div>
-
-            <WhyAccountNote />
 
             {/* Sponsor the project on GitHub. */}
             <div className="mt-4 border-t-2 border-edge pt-4">
@@ -80,9 +80,6 @@ export function Paywall() {
               </a>
             </div>
 
-            <p className="mt-3 text-center font-mono text-[10px] leading-relaxed text-ink-dim/70">
-              Secure checkout by Stripe · {MEMBERSHIP_PER_YEAR}, renews annually
-            </p>
           </motion.div>
         </motion.div>
       )}

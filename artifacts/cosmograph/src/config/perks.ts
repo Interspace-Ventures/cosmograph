@@ -8,7 +8,7 @@ import type { LucideIcon } from "lucide-react";
 export const PERKS: { icon: LucideIcon; text: string }[] = [
   {
     icon: Telescope,
-    text: "Explore 3 researchers' full galaxies on your membership — add more anytime for $1/year each",
+    text: "Explore the full galaxies of up to 100 researchers on one membership",
   },
   {
     icon: Orbit,

@@ -3,7 +3,6 @@ import { motion } from "framer-motion";
 import { toast } from "sonner";
 import { Copy, Check, Heart, ArrowLeft } from "lucide-react";
 import { useAppState } from "@/lib/store";
-import { MEMBERSHIP_PER_YEAR } from "@/config/pricing";
 import { Scene } from "@/components/Scene";
 import { PERKS } from "@/config/perks";
 import {
@@ -132,7 +131,7 @@ export function ScreenshotGate() {
       <button
         type="button"
         onClick={goHome}
-        className="absolute left-4 top-4 z-10 flex items-center gap-2 border-2 border-edge bg-black/40 px-3 py-2 font-display text-[10px] uppercase tracking-widest text-ink-dim backdrop-blur-sm transition-colors hover:bg-black/60 hover:text-ink"
+        className="absolute left-4 top-4 z-30 flex items-center gap-2 border-2 border-edge bg-black/40 px-3 py-2 font-display text-[10px] uppercase tracking-widest text-ink-dim backdrop-blur-sm transition-colors hover:bg-black/60 hover:text-ink"
       >
         <ArrowLeft size={13} />
         Back
@@ -141,21 +140,21 @@ export function ScreenshotGate() {
       {/* Clicking anywhere outside the panel returns to the free home galaxy. */}
       <div
         onClick={goHome}
-        className="relative z-10 flex h-full w-full items-center justify-center overflow-y-auto custom-scrollbar p-4"
+        className="relative z-10 flex h-full w-full items-start justify-center overflow-y-auto custom-scrollbar px-4 pb-4 pt-16"
       >
         <motion.div
           onClick={(e) => e.stopPropagation()}
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1], delay: 0.1 }}
-          className="glass-panel my-auto w-full max-w-md p-6 sm:p-7"
+          className="glass-panel my-auto w-full max-w-md px-6 pt-6 pb-6"
         >
           {/* The captured cosmograph preview, shown inside the panel. The unified
               loading overlay stays up until the capture settles, so by the time
               this panel is revealed the image is already ready — no second
               spinner. If capture failed (no blob) the box is simply omitted. */}
           {imageUrl && (
-            <div className="mb-4 overflow-hidden border-2 border-edge bg-black/40">
+            <div className="mb-4 overflow-hidden border-2 border-edge bg-black/40 [@media(max-height:700px)]:max-h-[24vh]">
               <motion.img
                 key="card"
                 src={imageUrl}
@@ -163,7 +162,7 @@ export function ScreenshotGate() {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-                className="block w-full"
+                className="block w-full [@media(max-height:700px)]:h-[24vh] [@media(max-height:700px)]:object-cover"
               />
             </div>
           )}
@@ -185,8 +184,12 @@ export function ScreenshotGate() {
             })}
           </ul>
 
-          {/* Copy the share card and Subscribe, side by side. */}
-          <div className="mt-5 flex items-stretch gap-2">
+          <WhyAccountNote />
+
+          {/* Copy the share card and Subscribe, side by side. Sticky, so the
+              primary action stays on screen while the panel scrolls on short
+              screens. */}
+          <div className="sticky bottom-0 z-10 -mx-6 mt-3 border-t-2 border-edge bg-[#05050d]/95 px-6 py-3 backdrop-blur-sm flex items-stretch gap-2">
             <button
               onClick={handleCopyImage}
               disabled={!imageUrl}
@@ -203,8 +206,6 @@ export function ScreenshotGate() {
               <MembershipActions />
             </div>
           </div>
-
-          <WhyAccountNote />
 
           {/* Sponsor the project on GitHub. */}
           <div className="mt-4 border-t-2 border-edge pt-4">
@@ -223,9 +224,6 @@ export function ScreenshotGate() {
             </a>
           </div>
 
-          <p className="mt-3 text-center font-mono text-[10px] leading-relaxed text-ink-dim/70">
-            Secure checkout by Stripe · {MEMBERSHIP_PER_YEAR}, renews annually
-          </p>
         </motion.div>
       </div>
     </div>

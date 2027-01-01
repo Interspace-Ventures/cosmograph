@@ -4,9 +4,11 @@ import { MEMBERSHIP_PER_YEAR, MEMBERSHIP_PRICE } from "@/config/pricing";
 
 // The membership headline + description shared by the Paywall modal and the
 // ScreenshotGate. Its copy adapts to the three states:
-//   • signed-out / non-member → "$50/year, includes 3 researchers"
+//   • signed-out / non-member → "$50/year, renews automatically"
 //   • member with a free slot  → "uses 1 of your N included researchers"
-//   • member past the included slots → "add this researcher for +$1/year"
+//   • member at the account limit → "reached the N-researcher limit"
+// The server includes up to MEMBER_UNLOCK_LIMIT researchers (convex/lib/account.ts);
+// the old $1/year add-on is retired, so no copy here may offer it.
 export function MembershipPitch() {
   const { entitled, unlockedAuthors, includedSlots, activeAuthorLabel } =
     useAppState();
@@ -35,10 +37,9 @@ export function MembershipPitch() {
         {entitled ? (
           isPaidSlot ? (
             <>
-              You're a member. Add{" "}
-              <span className="text-ink">{activeAuthorLabel}</span> to your
-              collection for an extra <span className="text-ink">$1/year</span>,
-              prorated for the rest of your billing year.
+              You've reached the{" "}
+              <span className="text-ink">{includedSlots}</span>-researcher
+              limit for one account.
             </>
           ) : (
             <>
@@ -52,8 +53,9 @@ export function MembershipPitch() {
           <>
             This is a preview of{" "}
             <span className="text-ink">{activeAuthorLabel}</span>'s cosmograph.
-            Membership is <span className="text-ink">{MEMBERSHIP_PER_YEAR}</span> and includes{" "}
-            <span className="text-ink">3 researchers</span>.
+            Membership is <span className="text-ink">{MEMBERSHIP_PER_YEAR}</span>{" "}
+            and renews automatically at {MEMBERSHIP_PRICE} each year until you
+            cancel.
           </>
         )}
       </p>
