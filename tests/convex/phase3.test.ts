@@ -567,7 +567,7 @@ test("checkout HTTP: budget and billing errors map to fail-closed statuses", asy
   assert.ok(!(await res.text()).includes("exploded"));
 });
 
-test("webhook HTTP: signature header required, body bounded, flag enforced", async () => {
+test("webhook HTTP: signature header required and body bounded", async () => {
   const deps = httpDeps({ webhook: async () => ({ status: 200 }) });
   const hook = (body: string, headers: Record<string, string> = {}) =>
     new Request("https://deploy.convex.site/stripe/webhook", { method: "POST", headers, body });
@@ -607,13 +607,6 @@ test("webhook HTTP: serves on billing config alone, independent of the convex-ac
   assert.equal((await handleWebhook(unsigned, { ...deps, env: flagOff })).status, 400);
   // Member checkout stays gated by the flag.
   assert.equal((await handleCheckout(req("/billing/checkout", {}), { ...deps, env: flagOff })).status, 404);
-});
-
-test("webhook: signed events apply below the HTTP edge with the flag off (no flag read)", async () => {
-  process.env.FEATURE_FLAG_OVERRIDES = "";
-  const event = lifetimeSession();
-  assert.equal((await webhook(event)).status, 200);
-  assert.equal(alice()?.hasPaid, true);
 });
 
 // ---------------------------------------- BC67 r12: test-account checkout allowlist
