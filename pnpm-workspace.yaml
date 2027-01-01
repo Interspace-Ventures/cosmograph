@@ -34,25 +34,25 @@ packages:
   - scripts
 
 catalog:
-  '@tailwindcss/vite': ^4.3.4
-  '@tanstack/react-query': ^5.106.0
-  '@types/node': ^25.3.3
-  '@types/react': ^19.3.0
+  '@tailwindcss/vite': ^4.3.5
+  '@tanstack/react-query': ^5.109.0
+  '@types/node': ^26.6.12
+  '@types/react': ^19.3.4
   '@types/react-dom': ^19.3.0
-  '@vitejs/plugin-react': ^5.0.4
+  '@vitejs/plugin-react': ^6.4.0
   class-variance-authority: ^0.7.1
   clsx: ^2.1.1
   drizzle-orm: ^0.45.4
-  framer-motion: ^12.23.24
-  lucide-react: ^0.545.0
+  framer-motion: ^15.0.4
+  lucide-react: ^1.97.0
   # Must be this exact version because expo requires it
   react: 19.3.1
   # Must be this exact version because expo requires it
   react-dom: 19.3.1
-  tailwind-merge: ^3.7.0
-  tailwindcss: ^4.3.4
-  tsx: ^4.23.15
-  vite: ^7.3.8
+  tailwind-merge: ^3.7.3
+  tailwindcss: ^4.3.5
+  tsx: ^4.23.18
+  vite: ^8.4.6
   wouter: ^3.13.0
   zod: ^4.6.7
 
@@ -153,7 +153,7 @@ overrides:
   "convex>@auth0/auth0-react": "-"
   # drizzle-kit uses esbuild internally on an older version that's vulnerable, this overrides it
   "@esbuild-kit/esm-loader": "npm:tsx@^4.21.0"
-  esbuild: "0.27.3"
+  esbuild: "0.28.2"
   # Security advisory patch bumps for transitive build/dev dependencies (all
   # same-major, non-breaking). Clears GHSA findings surfaced by the audit.
   "@babel/core": "^7.29.6"
@@ -179,7 +179,7 @@ overrides:
   "body-parser": "^2.3.0"
   # BC67 Infra Currency (2026-12-31): clear the 13 high/critical/moderate audit advisories with
   # same-major patch/minor bumps only (ws via convex + api-server, cross-spawn, semver 6, postcss-selector-parser).
-  # esbuild 0.27 -> 0.28 (low, dev server only) is a separate owner draft.
+  # esbuild 0.27 -> 0.28.2 (GHSA-g7r4-m6w7-qqqr, low) landed in BC67 phase 2 (override above).
   "ws@>=8.0.0 <8.23.4": "^8.23.4"
   "cross-spawn@>=7.0.0 <7.1.1": "^7.1.1"
   "semver@>=6.0.0 <6.3.2": "^6.3.2"
