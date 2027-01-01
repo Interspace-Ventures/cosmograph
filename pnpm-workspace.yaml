@@ -52,7 +52,7 @@ catalog:
   tailwind-merge: ^3.7.0
   tailwindcss: ^4.3.4
   tsx: ^4.23.15
-  vite: ^7.3.7
+  vite: ^7.3.8
   wouter: ^3.13.0
   zod: ^4.6.7
 
@@ -157,7 +157,7 @@ overrides:
   # Security advisory patch bumps for transitive build/dev dependencies (all
   # same-major, non-breaking). Clears GHSA findings surfaced by the audit.
   "@babel/core": "^7.29.6"
-  "js-yaml": "^4.3.2"
+  "js-yaml": "^4.3.3"
   "markdown-it": "^14.3.3"
   "qs": "^6.16.0"
   # Runtime advisories (Oct 2026 audit): proxy-addr IPv4-mapped IPv6 trust bypass
@@ -177,3 +177,10 @@ overrides:
   "fflate@>=0.6.0 <0.7.0": "^0.6.11"
   "baseline-browser-mapping": "^2.11.0"
   "body-parser": "^2.3.0"
+  # BC67 Infra Currency (2026-12-31): clear the 13 high/critical/moderate audit advisories with
+  # same-major patch/minor bumps only (ws via convex + api-server, cross-spawn, semver 6, postcss-selector-parser).
+  # esbuild 0.27 -> 0.28 (low, dev server only) is a separate owner draft.
+  "ws@>=8.0.0 <8.23.4": "^8.23.4"
+  "cross-spawn@>=7.0.0 <7.1.1": "^7.1.1"
+  "semver@>=6.0.0 <6.3.2": "^6.3.2"
+  "postcss-selector-parser@>=4.0.0-rc.0 <6.1.6": "^6.1.6"
