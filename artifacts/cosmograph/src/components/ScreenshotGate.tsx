@@ -147,14 +147,16 @@ export function ScreenshotGate() {
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1], delay: 0.1 }}
-          className="glass-panel my-auto w-full max-w-md px-6 pt-6 pb-6"
+          className="glass-panel my-auto w-full max-w-md px-6 pt-6 pb-6 [@media(max-height:480px)]:pt-4"
         >
           {/* The captured cosmograph preview, shown inside the panel. The unified
               loading overlay stays up until the capture settles, so by the time
               this panel is revealed the image is already ready — no second
-              spinner. If capture failed (no blob) the box is simply omitted. */}
+              spinner. If capture failed (no blob) the box is simply omitted.
+              On short landscape screens (≤480px tall, e.g. 594x368) the preview
+              shrinks so the renewal line sits above the sticky actions at load. */}
           {imageUrl && (
-            <div className="mb-4 overflow-hidden border-2 border-edge bg-black/40 [@media(max-height:700px)]:max-h-[24vh]">
+            <div className="mb-4 overflow-hidden border-2 border-edge bg-black/40 [@media(max-height:700px)]:max-h-[24vh] [@media(max-height:480px)]:mb-3 [@media(max-height:480px)]:max-h-[15vh]!">
               <motion.img
                 key="card"
                 src={imageUrl}
@@ -162,7 +164,7 @@ export function ScreenshotGate() {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-                className="block w-full [@media(max-height:700px)]:h-[24vh] [@media(max-height:700px)]:object-cover"
+                className="block w-full [@media(max-height:700px)]:h-[24vh] [@media(max-height:700px)]:object-cover [@media(max-height:480px)]:h-[15vh]!"
               />
             </div>
           )}
@@ -188,8 +190,8 @@ export function ScreenshotGate() {
 
           {/* Copy the share card and Subscribe, side by side. Sticky, so the
               primary action stays on screen while the panel scrolls on short
-              screens. */}
-          <div className="sticky bottom-0 z-10 -mx-6 mt-3 border-t-2 border-edge bg-[#05050d]/95 px-6 py-3 backdrop-blur-sm flex items-stretch gap-2">
+              screens. Opaque, so perk text never shows through it. */}
+          <div className="sticky bottom-0 z-10 -mx-6 mt-3 border-t-2 border-edge bg-[#05050d] px-6 py-3 flex items-stretch gap-2">
             <button
               onClick={handleCopyImage}
               disabled={!imageUrl}

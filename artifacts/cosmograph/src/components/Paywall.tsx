@@ -58,8 +58,8 @@ export function Paywall() {
 
             <WhyAccountNote />
 
-            {/* Sticky, so Subscribe stays on screen while the panel scrolls. */}
-            <div className="sticky bottom-0 z-10 -mx-6 mt-3 border-t-2 border-edge bg-[#05050d]/95 px-6 py-3 backdrop-blur-sm flex flex-col gap-2">
+            {/* Sticky and opaque, so Subscribe stays on screen while the panel scrolls. */}
+            <div className="sticky bottom-0 z-10 -mx-6 mt-3 border-t-2 border-edge bg-[#05050d] px-6 py-3 flex flex-col gap-2">
               <MembershipActions onDone={() => setPaywallOpen(false)} />
             </div>
 
