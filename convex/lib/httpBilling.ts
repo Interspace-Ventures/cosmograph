@@ -3,6 +3,7 @@ import { ConvexError } from "convex/values";
 import {
   MEMBER_PLANS,
   billingConfig,
+  checkoutAllowlist,
   isAllowedOrigin,
   safeReturnPath,
   type MemberPlan,
@@ -20,6 +21,12 @@ import type { CheckoutArgs } from "./checkout";
  *   release flag (convex-account) -> billing configured -> allowlisted Origin
  *   -> Exo Key identity (Bearer token verified by Convex Auth) -> bounded body
  *   -> per-minute / daily per-client / global daily budget (in the mutation).
+ * While the flag is off, checkout and the portal answer 404 to everyone except
+ * accounts listed in CHECKOUT_ALLOWLIST_SUBJECTS (default empty); an unlisted,
+ * signed-out or off-origin caller gets the same bare 404 as with no list.
+ * The Stripe webhook is keyed to billing config only, not the flag: Stripe
+ * must be able to deliver (and we must record) events whenever billing is
+ * configured, including for allowlisted purchases and refunds.
  * The browser never states payment: no body field can grant anything.
  */
 
@@ -133,22 +140,47 @@ export function parseCheckoutBody(text: string, env: Env): CheckoutBody | null {
 
 /** CORS preflight for the browser-facing billing routes. */
 export function handlePreflight(request: Request, env: Env): Response {
-  if (!featureEnabled("convex-account", env)) return new Response(null, { status: 404 });
+  const released = featureEnabled("convex-account", env);
+  // Flag off: preflight passes only for an allowlisted origin while an
+  // allowlist exists (the real check is the POST's identity); else bare 404.
+  if (!released && checkoutAllowlist(env).length === 0) return new Response(null, { status: 404 });
   const cfg = billingConfig(env);
-  if (!cfg) return new Response(null, { status: 503 });
+  if (!cfg) return new Response(null, { status: released ? 503 : 404 });
   const origin = request.headers.get("Origin");
-  if (!isAllowedOrigin(origin, cfg.origins)) return new Response(null, { status: 403 });
+  if (!isAllowedOrigin(origin, cfg.origins)) return new Response(null, { status: released ? 403 : 404 });
   return new Response(null, { status: 204, headers: corsHeaders(origin) });
 }
 
 type Gate =
   | { ok: false; response: Response }
-  | { ok: true; origin: string; cors: Record<string, string>; who: UserIdentity };
+  | {
+      ok: true;
+      origin: string;
+      cors: Record<string, string>;
+      who: UserIdentity;
+      lifetimeOffered: boolean;
+    };
+
+const NOT_FOUND = () => json(404, { error: "Not found" });
+
+/**
+ * Flag off: only an allowlisted, signed-in account on an allowed origin gets
+ * through. Every other caller sees the same bare 404 as with no allowlist.
+ */
+async function allowlistGate(request: Request, deps: BillingHttpDeps): Promise<Gate> {
+  const allow = checkoutAllowlist(deps.env);
+  if (allow.length === 0) return { ok: false, response: NOT_FOUND() };
+  const cfg = billingConfig(deps.env);
+  if (!cfg) return { ok: false, response: NOT_FOUND() };
+  const origin = request.headers.get("Origin");
+  if (!isAllowedOrigin(origin, cfg.origins)) return { ok: false, response: NOT_FOUND() };
+  const who = await deps.identity();
+  if (!who?.subject || !allow.includes(who.subject)) return { ok: false, response: NOT_FOUND() };
+  return { ok: true, origin, cors: corsHeaders(origin), who, lifetimeOffered: cfg.priceIds.lifetime !== null };
+}
 
 async function gate(request: Request, deps: BillingHttpDeps): Promise<Gate> {
-  if (!featureEnabled("convex-account", deps.env)) {
-    return { ok: false, response: json(404, { error: "Not found" }) };
-  }
+  if (!featureEnabled("convex-account", deps.env)) return allowlistGate(request, deps);
   const cfg = billingConfig(deps.env);
   if (!cfg) {
     return {
@@ -172,7 +204,7 @@ async function gate(request: Request, deps: BillingHttpDeps): Promise<Gate> {
       ),
     };
   }
-  return { ok: true, origin, cors, who };
+  return { ok: true, origin, cors, who, lifetimeOffered: cfg.priceIds.lifetime !== null };
 }
 
 /** POST /billing/checkout { plan?, returnPath?, author?, ship? } -> { url } */
@@ -186,6 +218,10 @@ export async function handleCheckout(
   if (text === null) return json(413, { code: "TOO_LARGE", error: "Request too large." }, g.cors);
   const body = parseCheckoutBody(text, deps.env);
   if (!body) return json(400, { code: "INVALID_REQUEST", error: "Invalid checkout request." }, g.cors);
+  // Lifetime is parked unless a lifetime price is configured.
+  if (body.plan === "lifetime" && !g.lifetimeOffered) {
+    return json(400, { code: "INVALID_REQUEST", error: "Invalid checkout request." }, g.cors);
+  }
   const email = verifiedEmail(g.who);
   try {
     const result = await deps.checkout({
@@ -233,12 +269,16 @@ export async function handlePortal(
   }
 }
 
-/** POST /stripe/webhook (server-to-server; no CORS, no Exo identity). */
+/**
+ * POST /stripe/webhook (server-to-server; no CORS, no Exo identity). Keyed
+ * to billing config (prices + vault secret names + STRIPE_MODE), NOT the
+ * convex-account flag: with config present it verifies and applies events
+ * even while member checkout is unreleased. No config: 503, Stripe retries.
+ */
 export async function handleWebhook(
   request: Request,
   deps: BillingHttpDeps,
 ): Promise<Response> {
-  if (!featureEnabled("convex-account", deps.env)) return new Response(null, { status: 404 });
   if (!billingConfig(deps.env)) return new Response(null, { status: 503 });
   const signature = request.headers.get("Stripe-Signature");
   if (!signature || signature.length > MAX_SIGNATURE_HEADER) {

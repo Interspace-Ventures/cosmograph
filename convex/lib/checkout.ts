@@ -155,6 +155,8 @@ export async function runCheckout(
 
   const stripe = await deps.stripe();
   const priceId = deps.cfg.priceIds[args.plan];
+  // Lifetime is parked: no configured price means it isn't on offer.
+  if (!priceId) throw billingError("BILLING_UNAVAILABLE", "That plan isn't available.");
   await verifyPrice(stripe, args.plan, priceId, deps.now());
 
   let customerId = prep.stripeCustomerId;

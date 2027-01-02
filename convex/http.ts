@@ -12,8 +12,10 @@ import {
 } from "./lib/httpBilling";
 
 /**
- * HTTP routes. Billing (migration Phase 3) is behind the `convex-account`
- * release flag and answers 404 while it is off. Ask Cosmo runs here on the
+ * HTTP routes. Member checkout and the portal (migration Phase 3) are behind
+ * the `convex-account` release flag and answer 404 while it is off, except for
+ * accounts in CHECKOUT_ALLOWLIST_SUBJECTS. The Stripe webhook serves whenever
+ * billing config is present, independent of the flag. Ask Cosmo runs here on the
  * Convex AI Gateway, behind its own `ask-cosmo` flag. Feedback intake stays on
  * Express for now.
  *

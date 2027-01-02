@@ -22,7 +22,13 @@ import {
 import * as stripeNode from "../../convex/stripeNode";
 import http from "../../convex/http";
 import { applyEventOnce } from "../../convex/lib/entitlement";
-import { billingConfig, type BillingConfig } from "../../convex/lib/billingConfig";
+import {
+  MAX_CHECKOUT_ALLOWLIST,
+  PLAN_AMOUNTS,
+  billingConfig,
+  checkoutAllowlist,
+  type BillingConfig,
+} from "../../convex/lib/billingConfig";
 import { clearPriceCache, runCheckout } from "../../convex/lib/checkout";
 import { runWebhook } from "../../convex/lib/webhook";
 import {
@@ -33,6 +39,7 @@ import {
 } from "../../convex/lib/bwsSecrets";
 import {
   handleCheckout,
+  handlePortal,
   handlePreflight,
   handleWebhook,
   type BillingHttpDeps,
@@ -93,7 +100,7 @@ beforeEach(() => {
   charges.clear();
   prices.clear();
   prices.set(ANNUAL, {
-    id: ANNUAL, active: true, unit_amount: 999, currency: "usd",
+    id: ANNUAL, active: true, unit_amount: 5000, currency: "usd",
     recurring: { interval: "year", interval_count: 1 },
   });
   prices.set(LIFETIME, {
@@ -186,7 +193,7 @@ function annualSession(subId: string, eventId?: string) {
     {
       id: "cs_test_ann", object: "checkout.session", mode: "subscription",
       payment_status: "paid", client_reference_id: ALICE.subject, customer: "cus_A",
-      amount_subtotal: 999, currency: "usd", subscription: subId,
+      amount_subtotal: 5000, currency: "usd", subscription: subId,
       metadata: { exoSubject: ALICE.subject, kind: "membership", plan: "annual" },
     },
     eventId,
@@ -560,14 +567,140 @@ test("checkout HTTP: budget and billing errors map to fail-closed statuses", asy
   assert.ok(!(await res.text()).includes("exploded"));
 });
 
-test("webhook HTTP: signature header required, body bounded, flag enforced", async () => {
+test("webhook HTTP: signature header required and body bounded", async () => {
   const deps = httpDeps({ webhook: async () => ({ status: 200 }) });
   const hook = (body: string, headers: Record<string, string> = {}) =>
     new Request("https://deploy.convex.site/stripe/webhook", { method: "POST", headers, body });
   assert.equal((await handleWebhook(hook("{}"), deps)).status, 400);
   assert.equal((await handleWebhook(hook("x".repeat(600 * 1024), { "Stripe-Signature": "t=1,v1=a" }), deps)).status, 413);
-  assert.equal((await handleWebhook(hook("{}", { "Stripe-Signature": "t=1,v1=a" }), { ...deps, env: { ...ENV, FEATURE_FLAG_OVERRIDES: "" } })).status, 404);
   assert.equal((await handleWebhook(hook("{}", { "Stripe-Signature": "t=1,v1=a" }), deps)).status, 200);
+});
+
+// ---------------------------------------- BC67 r12: webhook keyed to billing config
+
+test("webhook HTTP: serves on billing config alone, independent of the convex-account flag", async () => {
+  let invoked = 0;
+  const deps = httpDeps({ webhook: async () => { invoked++; return { status: 200 }; } });
+  const hook = () =>
+    new Request("https://deploy.convex.site/stripe/webhook", {
+      method: "POST",
+      headers: { "Stripe-Signature": "t=1,v1=a" },
+      body: "{}",
+    });
+  const flagOff = { ...ENV, FEATURE_FLAG_OVERRIDES: "", RELEASE_CHANNEL: "public" };
+  // Flag off, config present (live mode too): the webhook verifies and applies.
+  assert.equal((await handleWebhook(hook(), { ...deps, env: flagOff })).status, 200);
+  assert.equal((await handleWebhook(hook(), { ...deps, env: { ...flagOff, STRIPE_MODE: "live" } })).status, 200);
+  assert.equal(invoked, 2);
+  // Config incomplete (no price, no secret names, bad mode): 503 so Stripe retries; never applied.
+  for (const env of [
+    { ...flagOff, STRIPE_PRICE_ANNUAL: "" },
+    { ...flagOff, BWS_STRIPE_WEBHOOK_SECRET_NAME: "" },
+    { ...flagOff, STRIPE_MODE: "prod" },
+    { ...ENV, STRIPE_PRICE_ANNUAL: "" },
+  ]) {
+    assert.equal((await handleWebhook(hook(), { ...deps, env })).status, 503);
+  }
+  assert.equal(invoked, 2);
+  // A signature is still required with the flag off.
+  const unsigned = new Request("https://deploy.convex.site/stripe/webhook", { method: "POST", body: "{}" });
+  assert.equal((await handleWebhook(unsigned, { ...deps, env: flagOff })).status, 400);
+  // Member checkout stays gated by the flag.
+  assert.equal((await handleCheckout(req("/billing/checkout", {}), { ...deps, env: flagOff })).status, 404);
+});
+
+// ---------------------------------------- BC67 r12: test-account checkout allowlist
+
+const BOB = identity("exo|bob", { email: "b@x.io", email_verified: true });
+
+test("allowlist: default empty; parsed, bounded and junk-free", () => {
+  assert.deepEqual(checkoutAllowlist({}), []);
+  assert.deepEqual(checkoutAllowlist({ CHECKOUT_ALLOWLIST_SUBJECTS: "" }), []);
+  assert.deepEqual(
+    checkoutAllowlist({ CHECKOUT_ALLOWLIST_SUBJECTS: " exo|alice , ,exo|alice,exo|has space,exo|bob" }),
+    ["exo|alice", "exo|bob"],
+  );
+  const many = Array.from({ length: 50 }, (_, i) => `exo|u${i}`).join(",");
+  assert.equal(checkoutAllowlist({ CHECKOUT_ALLOWLIST_SUBJECTS: many }).length, MAX_CHECKOUT_ALLOWLIST);
+});
+
+test("allowlist: with the flag off, listed accounts get checkout; everyone else gets a bare 404", async () => {
+  let invoked = 0;
+  const flagOff = { ...ENV, FEATURE_FLAG_OVERRIDES: "", RELEASE_CHANNEL: "public", CHECKOUT_ALLOWLIST_SUBJECTS: ALICE.subject };
+  const deps = httpDeps({ env: flagOff, checkout: async () => { invoked++; return { alreadyEntitled: false, url: "u" }; } });
+  const body = { plan: "annual", returnPath: "/" };
+
+  const listed = await handleCheckout(req("/billing/checkout", body), deps);
+  assert.equal(listed.status, 200);
+  assert.equal(listed.headers.get("Access-Control-Allow-Origin"), ORIGIN);
+  assert.equal(invoked, 1);
+
+  const cases: Array<[string, BillingHttpDeps, Request]> = [
+    ["unlisted", { ...deps, identity: async () => BOB }, req("/billing/checkout", body)],
+    ["signed out", { ...deps, identity: async () => null }, req("/billing/checkout", body)],
+    ["bad origin", deps, req("/billing/checkout", body, { Origin: "https://evil.example" })],
+    ["no config", { ...deps, env: { ...flagOff, STRIPE_PRICE_ANNUAL: "" } }, req("/billing/checkout", body)],
+    ["empty list", { ...deps, env: { ...flagOff, CHECKOUT_ALLOWLIST_SUBJECTS: "" } }, req("/billing/checkout", body)],
+  ];
+  for (const [name, d, r] of cases) {
+    const res = await handleCheckout(r, d);
+    assert.equal(res.status, 404, name);
+    assert.equal(res.headers.get("Access-Control-Allow-Origin"), null, name);
+    assert.deepEqual(await res.json(), { error: "Not found" }, name);
+  }
+  // Portal follows the same gate.
+  assert.equal((await handlePortal(req("/billing/portal", {}), deps)).status, 200);
+  assert.equal((await handlePortal(req("/billing/portal", {}), { ...deps, identity: async () => BOB })).status, 404);
+  assert.equal(invoked, 1);
+
+  // Preflight: allowlisted origin passes while a list exists; otherwise bare 404.
+  assert.equal(handlePreflight(req("/billing/checkout", {}), flagOff).status, 204);
+  assert.equal(handlePreflight(req("/billing/checkout", {}, { Origin: "https://evil.example" }), flagOff).status, 404);
+  assert.equal(handlePreflight(req("/billing/checkout", {}), { ...flagOff, CHECKOUT_ALLOWLIST_SUBJECTS: "" }).status, 404);
+
+  // With the flag on, the list changes nothing: every signed-in account may check out.
+  const on = await handleCheckout(req("/billing/checkout", body), { ...deps, env: { ...ENV, CHECKOUT_ALLOWLIST_SUBJECTS: ALICE.subject }, identity: async () => BOB });
+  assert.equal(on.status, 200);
+});
+
+// ---------------------------------------- BC67 r12: one $50/yr plan; lifetime parked
+
+test("plan: membership is $50.00/year; lifetime is offered only when a lifetime price is configured", async () => {
+  assert.equal(PLAN_AMOUNTS.annual, 5000);
+  const annualOnly = { ...ENV, STRIPE_PRICE_LIFETIME: "" };
+  const c = billingConfig(annualOnly)!;
+  assert.ok(c, "annual-only config is valid");
+  assert.equal(c.priceIds.annual, ANNUAL);
+  assert.equal(c.priceIds.lifetime, null);
+
+  let invoked = 0;
+  const deps = httpDeps({ env: annualOnly, checkout: async () => { invoked++; return { alreadyEntitled: false, url: "u" }; } });
+  assert.equal((await handleCheckout(req("/billing/checkout", { plan: "lifetime" }), deps)).status, 400);
+  assert.equal(invoked, 0);
+  assert.equal((await handleCheckout(req("/billing/checkout", { plan: "annual" }), deps)).status, 200);
+  assert.equal((await handleCheckout(req("/billing/checkout", {}), deps)).status, 200);
+  assert.equal(invoked, 2);
+
+  // Defense in depth below the HTTP edge too.
+  await rejectsWith(
+    runCheckout({ subject: ALICE.subject, plan: "lifetime", origin: ORIGIN, returnPath: "/" }, { ...checkoutDeps(), cfg: c }),
+    "BILLING_UNAVAILABLE",
+  );
+  assert.ok(!calls.includes("sessions.create"));
+
+  // The old $9.99 price is refused as misconfigured; the $50 one opens a subscription session.
+  prices.set(ANNUAL, { id: ANNUAL, active: true, unit_amount: 999, currency: "usd", recurring: { interval: "year", interval_count: 1 } });
+  await rejectsWith(
+    runCheckout({ subject: ALICE.subject, plan: "annual", origin: ORIGIN, returnPath: "/" }, { ...checkoutDeps(), cfg: c }),
+    "BILLING_UNAVAILABLE",
+  );
+  clearPriceCache();
+  prices.set(ANNUAL, { id: ANNUAL, active: true, unit_amount: 5000, currency: "usd", recurring: { interval: "year", interval_count: 1 } });
+  const res = await runCheckout({ subject: ALICE.subject, plan: "annual", origin: ORIGIN, returnPath: "/" }, { ...checkoutDeps(), cfg: c });
+  assert.ok(res.url);
+  assert.equal(lastSession?.mode, "subscription");
+  assert.deepEqual(lastSession?.line_items, [{ price: ANNUAL, quantity: 1 }]);
+  assert.match(String(lastSession?.custom_text?.submit?.message), /\$50/);
 });
 
 // ---------------------------------------------------------------- secrets

@@ -1,5 +1,6 @@
 import { Telescope, Crown } from "lucide-react";
 import { useAppState } from "@/lib/store";
+import { MEMBERSHIP_PRICE } from "@/config/pricing";
 import { ResearcherSearch } from "@/components/ResearcherSearch";
 import { PERKS } from "@/config/perks";
 import { AccountIndicator } from "./AccountIndicator";
@@ -43,7 +44,7 @@ export function CustomizeDrawer() {
 
       <div className="mb-6 border-t-2 border-edge pt-5">
         <span className="font-mono text-[10px] uppercase tracking-widest text-accent">
-          Everything membership unlocks · $7 / year
+          Everything membership unlocks · {MEMBERSHIP_PRICE} / year
         </span>
         <ul className="mt-3 space-y-2.5">
           {PERKS.map((perk) => {

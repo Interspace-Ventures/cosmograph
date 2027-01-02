@@ -15,7 +15,7 @@ import { entitlementView } from "./account";
 /**
  * Researcher unlocks on Convex (port of POST /me/unlock).
  *
- * Phase 3 adopts PR #12's model: membership ($9.99/yr or $29.99 lifetime) is
+ * Phase 3 adopts PR #12's model: membership ($50/yr since 2027-01-01) is
  * the only product, and members pin researchers with no per-researcher charge
  * up to MEMBER_UNLOCK_LIMIT. A non-member gets NOT_A_MEMBER and the SPA starts
  * membership checkout (http.ts POST /billing/checkout) carrying the
